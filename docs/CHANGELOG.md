@@ -13,13 +13,20 @@ Der Versionsvorschlag berücksichtigt die geänderte Projektstruktur, die privat
 - Ungültige Eingaben, doppelte Optionen und fehlende oder abweichende Bestätigungen führen zu einem Fehlerstatus. Skripte sollten den Exit-Code prüfen, bevor sie die Ausgabe auswerten.
 - Die C++-Quellen und Header liegen im Projektstamm. Der Code für Argumente, Konfiguration und Kalender liegt in `Input.cpp`, die JSON-Ausgabe in `JsonOutput.cpp`. Eigene Builds und eingebundene RSCP-Komponenten neu kompilieren.
 
+### Tags und Geräteabfragen
+
+- Die [Tag-Datei](TAGS.md) enthält 239 Einträge in zehn Gruppen. Neun Kennungen wurden berichtigt, acht bisher unlesbare EP-Einträge übernommen und 51 Einträge ergänzt. Übertrage eigene Namen beim [Update](MIGRATION.md#tag-datei-aktualisieren) in die neue Liste.
+- `--check-tags` prüft Dateien ohne Geräteverbindung und nennt bei Fehlern die Zeilennummer. Für einfache Einzelabfragen lassen sich neue Kennungen ohne Neukompilieren ergänzen.
+- `--channel` wählt AC-Phasen, PV-Strings, Temperaturfühler oder Zellblöcke aus. Die Zellspannungsliste zeigt drei Nachkommastellen. Bei Temperaturfeldern die gemeldete Sensorzahl beachten.
+- Die JSON-Schlüssel der Modulabfrage bleiben bei umbenannten Tags stabil. Bei `EMS_GET_SYS_SPECS` können einzelne nicht verfügbare Zahlenfelder als Fehler mit `null` erscheinen, während andere Werte lesbar bleiben.
+
 ### Messwerte und Steuerung
 
 - Die feste Pause nach der Anmeldung entfällt. Modulabfragen prüfen Batterie- und Zellblockindizes getrennt und verarbeiten auch Int32-Indizes. Die JSON-Ausgabe erscheint nach dem letzten bestätigten Zellblock.
 - Kalendergrenzen berücksichtigen Schaltjahre und Zeitumstellungen. Der letzte Messpunkt darf genau an der Grenze liegen. `--raw` behält Unix-Sekunden bei. Hinzu kommen `--raw-unix` als Alias und `--raw-local` für lokale Uhrzeiten.
 - `-i` ist ein Alias für `-b`. `-l 0` zeigt die Kategorien, `-l 9` die SYS-Tags. `--info -j` liefert ein einzelnes JSON-Dokument.
 - Die Nachtladung unterstützt kombinierte Befehle für Entladegrenze oder Automatik und Reserve. Die Bestätigungen werden einzeln geprüft. Nach fehlender Antwort erfolgt keine automatische Wiederholung.
-- Die Verwaltung von RSCP-Frames, Längenprüfungen, CRC32 und die Verarbeitung geteilter Antworten wurden überarbeitet. Hinzu kommen Offline-Tests, Sanitizer und der optionale EnergyLink-Test.
+- Die Verwaltung von RSCP-Frames, Längenprüfungen, CRC32 und die Verarbeitung geteilter Antworten wurden überarbeitet. Hinzu kommen Offline-Tests und Sanitizer.
 
 ## [3.0.0](https://github.com/mschlappa/e3dcset/tree/v3.0.0) · 11. Februar 2026
 

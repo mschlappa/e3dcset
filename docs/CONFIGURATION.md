@@ -4,6 +4,10 @@
 
 Die [Vorlage](../e3dcset.config.example) enthält eine Beispieladresse und leere Anmeldefelder. Kopiere sie vor der Bearbeitung in eine private Datei außerhalb des Repositorys. `e3dcset.config`, lokale Konfigurationen mit der Endung `.local.config` und `.env` sind in Git ausgeschlossen. Die CLI lädt keine `.env`-Datei selbst.
 
+## Erste Einrichtung
+
+Im [Schnellstart](../README.md#schnellstart) wird die Vorlage nach `$HOME/.local/share/e3dcset/e3dcset.config` kopiert. Ersetze die Beispieladresse und fülle die drei Anmeldefelder aus. Achte besonders auf den Unterschied zwischen dem Passwort des Benutzers und dem RSCP-Passwort des Geräts. Du kannst dieselbe Datei später für eine neue Programmversion weiterverwenden.
+
 ## Datei auswählen
 
 Standardmäßig sucht das Programm `e3dcset.config` und `e3dcset.tags` im aktuellen Arbeitsverzeichnis. Bei einem Dienst oder einem anderen Arbeitsverzeichnis beide Pfade explizit setzen.

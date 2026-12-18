@@ -2,57 +2,88 @@
 
 [![Build und Offline-Tests](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml/badge.svg)](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml)
 
-Mit `e3dcset` liest du Ladestand, PV-Leistung, Zellblöcke und Energiebilanzen direkt am S10 über RSCP. Für Skripte gibt es Einzelwerte, JSON und CSV. Das Programm kann auch Leistungsgrenzen und die Notstromreserve ändern. Es läuft eigenständig unter Linux und macOS.
+Wie voll ist der Speicher? Wie viel Strom liefert die PV-Anlage gerade? Mit `e3dcset` liest du diese Werte im Terminal direkt von deinem S10 über das lokale Netzwerk. Das Programm läuft unter Linux und macOS und liefert auf Wunsch JSON oder CSV.
 
-**Du verwendest bereits eine ältere Version?** Lies vor dem Wechsel die [Migrationsanleitung](docs/MIGRATION.md). Sichere deine Einstellungen außerhalb des Checkouts. Die neue Vorlage heißt `e3dcset.config.example`.
+**[Erste Installation](#schnellstart) · [Bestehende Installation aktualisieren](docs/MIGRATION.md) · [Messwerte finden](docs/TAGS.md) · [Alle Befehle](docs/CLI.md)**
 
-## Erste Abfrage
+## Schnellstart
 
-Voraussetzungen sind ein C++11-Compiler, Make und ein S10 mit erreichbarer RSCP-Schnittstelle. Alle Beispiele im Schnellstart sind Lesezugriffe.
+Ziel ist eine Zahl wie `37` für **37 % Batterieladung**. Alle Beispiele auf dieser Seite lesen nur Daten. Die ersten beiden Schritte funktionieren auch ohne S10.
+
+### 1. Herunterladen und bauen
+
+Öffne ein Terminal. Du brauchst Git, Make und einen C++11-Compiler. Falls etwas fehlt, folge der [Anleitung für Linux und macOS](docs/BUILDING.md).
 
 ```sh
-git clone https://github.com/mschlappa/e3dcset.git
+git clone --depth 1 https://github.com/mschlappa/e3dcset.git
 cd e3dcset
 make
-./e3dcset --help
-./e3dcset -l 1
+./e3dcset --check-tags
 ```
 
-Lege das Programm und seine Einstellungen in einem eigenen Ordner ab. Die letzte Kopie mit `cp -n` schützt eine vorhandene Konfiguration. Für Updates nutze den [Ablauf mit Sicherung](docs/MIGRATION.md#programm-austauschen).
+Erscheint `OK` mit der Anzahl der Tags, ist das Programm gebaut und die Liste der Messwerte lesbar. Ein **Tag** ist ein Name für einen Wert oder eine Funktion des S10.
+
+### 2. Privaten Ordner anlegen
+
+Bleib im heruntergeladenen Projektordner. Die folgenden Zeilen kopieren das Programm, die Tag-Liste und eine leere Anmeldevorlage in deinen Benutzerordner. Existiert das Ziel schon, bricht der Kopiervorgang vor dem Überschreiben ab. Nutze dann die [Update-Anleitung](docs/MIGRATION.md).
 
 ```sh
-umask 077
-ziel="$HOME/.local/share/e3dcset"
-mkdir -p "$ziel"
-cp e3dcset e3dcset.tags "$ziel/"
-cp -n e3dcset.config.example "$ziel/e3dcset.config"
-cd "$ziel"
-chmod 600 e3dcset.config
+(
+  set -eu
+  umask 077
+  ziel="$HOME/.local/share/e3dcset"
+  mkdir -p "$HOME/.local/share"
+  mkdir "$ziel"
+  cp e3dcset e3dcset.tags "$ziel/"
+  cp e3dcset.config.example "$ziel/e3dcset.config"
+)
+```
+
+### 3. Verbindung einrichten
+
+Dein S10 muss im lokalen Netzwerk erreichbar sein und RSCP-Zugriffe zulassen. Öffne die private Datei mit einem Texteditor, zum Beispiel mit `nano`.
+
+```sh
+cd "$HOME/.local/share/e3dcset"
 nano e3dcset.config
 ```
 
-Trage die IPv4-Adresse und den RSCP-Port deines S10 ein. Ergänze Benutzername, Passwort und RSCP-Passwort in der privaten Datei oder nutze die [drei Umgebungsvariablen](docs/CONFIGURATION.md). Nichtleere Variablen haben für das jeweilige Feld Vorrang. Halte die Anmeldedaten aus dem Repository, aus Screenshots und aus Fehlerberichten heraus.
+| Feld | Was trage ich ein? |
+|---|---|
+| `server_ip` | Lokale IPv4-Adresse des S10. Ersetze die Beispieladresse. |
+| `server_port` | RSCP-Port der Anlage, üblicherweise `5033` |
+| `e3dc_user` | Benutzername für die Anmeldung am S10 |
+| `e3dc_password` | Passwort dieses Benutzers |
+| `aes_password` | Separates RSCP-Passwort der Anlage |
+
+Die Leistungsgrenzen kannst du für die erste Abfrage unverändert lassen. In `nano` speicherst du mit **Strg+O**, **Enter** und beendest mit **Strg+X**. Behalte die Datei für dich. Alternativ kannst du die [Anmeldedaten über Umgebungsvariablen setzen](docs/CONFIGURATION.md).
+
+### 4. Ladestand abfragen
 
 ```sh
 ./e3dcset -r EMS_BAT_SOC -q
-./e3dcset -r EMS_POWER_PV -j
-./e3dcset -m 0 -j
-./e3dcset -H day -j
-./e3dcset -H week --raw
 ```
 
-Die erste Zeile liefert den Ladestand in Prozent. Die folgenden Abfragen zeigen PV-Leistung, Batterieinformationen mit Zellblöcken, die Tagesbilanz und den Wochenverlauf. `--raw` liefert Unix-Sekunden. Für lokale Uhrzeiten verwende `--raw-local`.
+`-r` fragt den angegebenen Tag ab. `-q` gibt nur den Wert aus. Erscheint eine Zahl zwischen 0 und 100, funktioniert die Verbindung.
 
-## Was möchtest du tun?
+**Keine Zahl erhalten?** Prüfe zuerst mit `pwd`, ob du im Ordner `$HOME/.local/share/e3dcset` bist. Bei einem Verbindungsfehler prüfe Adresse und Port, bei einem Anmeldefehler beide Passwörter. [Weitere Fehler beheben](docs/CLI.md#rückgabe-und-fehlersuche)
 
-| Aufgabe | Anleitung |
+## Weitere Abfragen
+
+Starte die Befehle aus dem privaten Ordner. In einem neuen Terminal wechselst du mit `cd "$HOME/.local/share/e3dcset"` dorthin.
+
+| Ich möchte … | Befehl |
 |---|---|
-| Messwerte lesen, CSV verarbeiten oder Leistung begrenzen | [Befehlsreferenz](docs/CLI.md) |
-| Einstellungen und Zugangsdaten einrichten | [Konfiguration](docs/CONFIGURATION.md) |
-| Eine bestehende Installation aktualisieren oder zurücksetzen | [Migration und Rückkehr zur vorherigen Version](docs/MIGRATION.md) |
-| EnergyLink anbinden und die Nachtladung verstehen | [EnergyLink](docs/ENERGYLINK.md) |
-| Ablauf, RSCP und die schnellere Modulabfrage nachvollziehen | [Architektur](docs/ARCHITECTURE.md) |
-| Kompilieren und ohne Gerät testen | [Build und Tests](docs/BUILDING.md) |
-| Änderungen seit der letzten Version nachlesen | [Versionshistorie](docs/CHANGELOG.md) |
+| die aktuelle PV-Leistung in Watt sehen | `./e3dcset -r EMS_POWER_PV -q` |
+| den Hausverbrauch als JSON lesen | `./e3dcset -r EMS_POWER_HOME -j` |
+| das erste Batteriemodul mit Zellblöcken ansehen | `./e3dcset -m 0` |
+| die heutige Energiebilanz abrufen | `./e3dcset -H day` |
+| den Wochenverlauf als CSV ausgeben | `./e3dcset -H week --raw` |
+| die Tag-Kategorien offline auflisten | `./e3dcset -l` |
 
-**Vor dem ersten Stellbefehl** die Leistungs- und Energiegrenzen der eigenen Anlage prüfen. Bei fehlender Bestätigung zuerst am Gerät nachsehen, welche Einstellung bereits wirksam ist. Das Programm wiederholt Stellbefehle nicht automatisch.
+## Weiterführende Anleitungen
+
+- [Tags und Kanäle](docs/TAGS.md) erklärt eigene Messwerte, Zellblöcke, PV-Strings und Phasen.
+- [Skripte, JSON und CSV](docs/SCRIPTS.md) zeigt, wie du Ergebnisse und Fehler verarbeitest.
+- [Befehlsreferenz](docs/CLI.md) beschreibt alle Optionen. **[Stellbefehle](docs/CLI.md#einstellungen-ändern) verändern Geräteeinstellungen.** Prüfe vor dem ersten Einsatz die Grenzen deiner Anlage.
+- [Build und Tests](docs/BUILDING.md) · [Architektur](docs/ARCHITECTURE.md) · [Versionshistorie](docs/CHANGELOG.md)

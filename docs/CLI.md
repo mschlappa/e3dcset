@@ -1,6 +1,6 @@
 # e3dcset auf der Kommandozeile
 
-[Übersicht](../README.md) · [EnergyLink](ENERGYLINK.md) · [Umstieg](MIGRATION.md)
+[Übersicht](../README.md) · [Tags und Kanäle](TAGS.md) · [Skripte](SCRIPTS.md) · [Umstieg](MIGRATION.md)
 
 Ein Aufruf hat genau eine Aufgabe. Die CLI trennt Messabfragen und explizite Steuerbefehle. Bei eigenen Kennungen muss der Anwender die RSCP-Funktion vor dem Einsatz prüfen. Doppelte Optionen, unzulässige Kombinationen und ungültige Zahlen führen vor dem Verbindungsaufbau zu einem Fehler.
 
@@ -16,9 +16,7 @@ Ein Aufruf hat genau eine Aufgabe. Die CLI trennt Messabfragen und explizite Ste
 
 Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. `-l` funktioniert ohne Geräteverbindung und ohne Anmeldedaten.
 
-| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-|---|---|---|---|---|---|---|---|---|---|
-| EMS | BAT | PVI | PM | WB | DCDC | INFO | DB | SYS | EP |
+Die [Übersicht der zehn Kategorien](TAGS.md#die-liste-durchsuchen) enthält je ein Beispiel.
 
 ## Messwerte lesen
 
@@ -45,7 +43,7 @@ Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. `-l` funktioni
 | `-w`, `--watch` | Einzelabfrage mit `-r` wiederholen. Mit Strg+C beenden. |
 | `--interval N` | Bei `--watch` nach jeder Antwort N Sekunden warten. Standard 5, mindestens 1. |
 
-Modul- und Geräteindizes beginnen bei 0. Die CLI akzeptiert ganze Zahlen bis 65535. Welche Indizes vorhanden sind, bestimmt das Gerät. System- und Modulantworten können Gerätekennungen enthalten.
+Modul- und Geräteindizes beginnen bei 0. Die CLI akzeptiert ganze Zahlen bis 65535, bei WB bis 255. Welche Indizes vorhanden sind, bestimmt das Gerät. System- und Modulantworten können Gerätekennungen enthalten.
 
 ### JSON auswerten
 
@@ -55,7 +53,7 @@ Die Form hängt von der Abfrage ab. `-r EMS_POWER_PV -j` liefert im Simulator di
 {"tag":25165825,"name":"EMS_POWER_PV","value":420,"unit":"W"}
 ```
 
-`tag` ist hier die numerische Antwortkennung. Andere Messwerte wie `EMS_BAT_SOC` enthalten `type` und gegebenenfalls `description`. `BAT_REQ_ASOC` liefert direkt eine Zahl. `-m 0 -j` sammelt die Zellblöcke unter `data.dcbs`. Bei `--watch -j` erscheint pro erfolgreicher Abfrage eine Zeile. Die [Historienantwort](ENERGYLINK.md#historie) hat eigene Felder.
+`tag` ist hier die numerische Antwortkennung. Andere Messwerte wie `EMS_BAT_SOC` enthalten `type` und gegebenenfalls `description`. `BAT_REQ_ASOC` liefert direkt eine Zahl. `-m 0 -j` sammelt die Zellblöcke unter `data.dcbs`. Bei `--watch -j` erscheint pro erfolgreicher Abfrage eine Zeile. Die [Historienantwort](SCRIPTS.md#historie) hat eigene Felder.
 
 ## Historie
 
@@ -102,11 +100,11 @@ Die Spaltennamen stammen aus früheren Versionen. Fehlende Felder erscheinen als
 - `-c`, `-d` und `-e` akzeptieren ganze Zahlen innerhalb der konfigurierten Grenzen. Sie lassen sich kombinieren. Beispiel für zwei Obergrenzen ist `-c 2400 -d 500`.
 - `-a` schließt `-c` und `-d` auch bei 0 W aus.
 - `-E` akzeptiert nichtnegative Werte mit optionalem Dezimalpunkt. Die Grenzen für `-e` gelten nur für die manuelle Ladung. Die Reserve muss zur Anlage passen.
-- `-E` ist einzeln oder zusammen mit `-d` oder `-a` zulässig. Die [Nachtladung](ENERGYLINK.md#nachtladung) zeigt beide Kombinationen.
+- `-E` ist einzeln oder zusammen mit `-d` oder `-a` zulässig. Bei kombinierten Befehlen prüft die CLI [beide Bestätigungen](SCRIPTS.md#stellbefehle-automatisieren).
 
 ## Rückgabe und Fehlersuche
 
-Exit-Code **0** bedeutet Erfolg. Bei Eingabe-, Anmelde-, Übertragungs- oder Gerätefehlern sowie fehlenden Bestätigungen liefert die CLI **1**. Diagnosen und Debugmeldungen gehen an stderr. Bei einem einmaligen Aufruf die Ausgabe erst nach erfolgreichem Abschluss verarbeiten.
+Exit-Code **0** bedeutet Erfolg. Bei [Systemspezifikationen](#teilantwort-bei-systemspezifikationen) kann das auch eine gekennzeichnete Teilantwort sein. Bei Eingabe-, Anmelde-, Übertragungs- oder Gerätefehlern sowie fehlenden Bestätigungen liefert die CLI **1**. Diagnosen und Debugmeldungen gehen an stderr. Bei einem einmaligen Aufruf die Ausgabe erst nach erfolgreichem Abschluss verarbeiten.
 
 ```sh
 if soc=$(./e3dcset -r EMS_BAT_SOC -q)
@@ -128,32 +126,8 @@ fi
 
 ## Eigene Tags
 
-Die [Tag-Datei](../e3dcset.tags) ordnet Namen und Beschreibungen den RSCP-Kennungen zu. Für eine einfache Anfrage ohne zusätzliche Parameter genügt ein Eintrag im passenden Abschnitt. Beispiel für einen zweiten Namen derselben PV-Leistung
+Die [Tag-Anleitung](TAGS.md) beschreibt das Dateiformat, eigene Namen, die lokale Prüfung und die Auswahl von Gerät, Kanal und Zellblock. Die vollständige Liste enthält auch Antworten und Steuerbefehle. Verwende nur geprüfte Kennungen für Abfragen.
 
-```ini
-[EMS]
-MEINE_PV_LEISTUNG = 0x01000001 # PV-Leistung in Watt
-```
-
-Namen sind unabhängig von der Großschreibung eindeutig. Erlaubt sind Buchstaben von A bis Z, Ziffern, Punkt, Bindestrich und Unterstrich. Die erste Stelle darf keine Ziffer sein. Eine Kennung besteht aus `0x` und acht Hexziffern. Null ist ungültig. Im Abschnitt `[INTERPRETATIONS]` ordnet etwa `0x02000001:1 = Ja` einem Zahlenwert einen Text zu.
-
-```sh
-./e3dcset --check-tags -t meine.tags
-./e3dcset -l 1 -t meine.tags
-```
-
-Beide Aufrufe funktionieren ohne Geräteverbindung und Zugangsdaten. Fehler nennen Datei und Zeile. Alte EP-Zeilen mit Doppelpunkten am Ende der bisherigen Datei erkennt die Prüfung als Fehler. Übernimm dafür den neuen Abschnitt `[EP]`. Die Modulabfrage `-m 0 -j` verwendet feste JSON-Feldnamen, auch wenn Tag-Namen geändert wurden. Sie ignoriert die Tag-Datei einschließlich eines expliziten `-t`-Pfads. Prüfe eine solche Datei separat mit `--check-tags`.
-
-**Nur vertrauenswürdige Kennungen verwenden.** Die Dateiprüfung kann weder die Geräteunterstützung noch die Wirkung eines Befehls feststellen. Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle. Nie pauschal die ganze Liste mit `-r` senden. Komplexe Protokollabläufe wie `-m` und `-H` erfordern eigene Programmlogik.
-
-Bei `-r PVI_AC_POWER -b 0 --channel 1` bezeichnet 0 den Wechselrichter und 1 die zweite Phase. Bei `-r BAT_REQ_DCB_ALL_CELL_VOLTAGES -b 0 --channel 1` ist 1 der zweite Zellblock. Kanalabfragen wurden im Simulator und stichprobenartig an einem S10 geprüft. Die Unterstützung hängt von Gerät und Firmware ab. Containerwerte erscheinen als geordnete Liste von Feldern. So bleiben mehrfach vorkommende Tags erhalten.
-
-### Zelllisten auswerten
-
-`BAT_REQ_DCB_ALL_CELL_VOLTAGES` gibt die Einzelspannungen in Volt mit drei Nachkommastellen aus. Das ist die Anzeigeauflösung. Die tatsächliche Messgenauigkeit hängt vom Gerät ab.
-
-Bei `BAT_REQ_DCB_ALL_CELL_TEMPERATURES` kann die Firmware mehr Einträge als Temperatursensoren liefern. Die Liste enthält alle gemeldeten Felder in ihrer ursprünglichen Reihenfolge. Prüfe für den passenden Block die Sensorzahl `BAT_DCB_NR_SENSOR` in der Ausgabe von `-m 0 -j` für Modul 0. Meldet der Block zwei Sensoren, berücksichtige für die Temperaturauswertung nur die ersten beiden Einträge. Die Bedeutung weiterer Felder ist geräteabhängig.
-
-### Teilantwort bei Systemspezifikationen
+## Teilantwort bei Systemspezifikationen
 
 Bei `-r EMS_GET_SYS_SPECS -j` kann das Gerät einzelne Zahlenfelder mit RSCP-Code 6 als nicht verfügbar melden. Gibt es daneben verwertbare Werte, bleibt die Antwort lesbar. Das Programm gibt eine Warnung auf stderr aus und beendet den Abruf mit Exitcode 0. Das betroffene Feld enthält `"type":"error"`, `"code":6` und `"value":null`. Fehlen bei diesem Fehler alle verwertbaren Werte, endet die Abfrage mit Exitcode 1. Für andere Abfragen gilt diese Ausnahme nicht.

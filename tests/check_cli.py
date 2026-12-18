@@ -191,6 +191,17 @@ class Offline(unittest.TestCase):
             frames += 1
         self.assertEqual((frames, excluded), (153, 86))
 
+    def test_partial_specifications(self):
+        args = "-r EMS_GET_SYS_SPECS -j"
+        result = self.cli(args, "mixed")
+        self.assertIn("Teilantwort", result.stderr)
+        entries = json.loads(result.stdout)["value"]
+        self.assertEqual(entries[0]["value"][-1]["value"], 4200)
+        self.assertEqual(entries[1]["value"][-1], dict(tag=0x0100009C, type="error", code=6, value=None))
+        for mode in ["unavailable", "partial-denied", "other-parent"]:
+            self.assertFalse(self.cli(args, mode, 1).stdout)
+        self.assertFalse(self.cli("-r PVI_FREQUENCY_UNDER_OVER -j", "frequency", 1).stdout)
+
     def test_device_queries(self):
         for name, mode in [("PM_POWER_L1", "meter"), ("WB_PM_ENERGY_L1", "wallbox"), ("DCDC_I_BAT", "dcdc")]:
             result = self.cli("-r "+name+" -b 2 -j", mode)

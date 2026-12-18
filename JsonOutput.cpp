@@ -179,6 +179,12 @@ std::string scalar(RscpProtocol& p, const SRscpValue& v) {
 std::string reading(RscpProtocol& p, const SRscpValue& value, const char* description) {
     Object o;
     o.add("tag", std::to_string(value.tag));
+    if (value.dataType == RSCP::eTypeError) {
+        o.text("type", "error");
+        o.add("code", std::to_string(p.getValueAsUInt32(&value)));
+        o.add("value", "null");
+        return o.str();
+    }
     const char* power = nullptr;
     switch (value.tag) {
         case TAG_EMS_POWER_PV: power = "EMS_POWER_PV"; break;

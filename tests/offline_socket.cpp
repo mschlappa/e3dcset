@@ -110,6 +110,26 @@ int SocketSendData(int, const unsigned char *data, int length) {
             protocol.destroyValueData(fields);
         }
         protocol.appendErrorValue(&root, tag | 0x00800000u, RSCP_ERR_NOT_AVAILABLE);
+    } else if (mode == "mixed" || mode == "unavailable" || mode == "partial-denied" || mode == "other-parent") {
+        assert(tag == TAG_EMS_REQ_GET_SYS_SPECS);
+        protocol.createContainerValue(&child, TAG_EMS_GET_SYS_SPECS);
+        for (int n = mode == "unavailable" ? 1 : 0; n <= 1; ++n) {
+            SRscpValue item = {};
+            protocol.createContainerValue(&item, mode == "other-parent" ? TAG_EMS_GET_POWER_SETTINGS : TAG_EMS_SYS_SPEC);
+            protocol.appendValue(&item, TAG_EMS_SYS_SPEC_INDEX, int32_t(n));
+            protocol.appendValue(&item, TAG_EMS_SYS_SPEC_NAME, n ? "missing" : "known");
+            if (n) protocol.appendErrorValue(&item, TAG_EMS_SYS_SPEC_VALUE_INT, mode == "partial-denied" ? RSCP_ERR_ACCESS_DENIED : RSCP_ERR_NOT_AVAILABLE);
+            else protocol.appendValue(&item, TAG_EMS_SYS_SPEC_VALUE_INT, int32_t(4200));
+            protocol.appendValue(&child, item);
+            protocol.destroyValueData(item);
+        }
+        protocol.appendValue(&root, child);
+    } else if (mode == "frequency") {
+        assert(tag == TAG_PVI_REQ_DATA);
+        protocol.createContainerValue(&child, TAG_PVI_DATA);
+        protocol.appendValue(&child, TAG_PVI_INDEX, uint16_t(0));
+        protocol.appendErrorValue(&child, TAG_PVI_REQ_FREQUENCY_UNDER_OVER, RSCP_ERR_NOT_AVAILABLE);
+        protocol.appendValue(&root, child);
     } else if (mode == "specs") {
         assert(tag == 0x01000097u);
         protocol.createContainerValue(&child, 0x01800098u);

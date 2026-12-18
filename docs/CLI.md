@@ -147,3 +147,7 @@ Beide Aufrufe funktionieren ohne Geräteverbindung und Zugangsdaten. Fehler nenn
 **Nur vertrauenswürdige Kennungen verwenden.** Die Dateiprüfung kann weder die Geräteunterstützung noch die Wirkung eines Befehls feststellen. Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle. Nie pauschal die ganze Liste mit `-r` senden. Komplexe Protokollabläufe wie `-m` und `-H` erfordern eigene Programmlogik.
 
 Bei `-r PVI_AC_POWER -b 0 --channel 1` bezeichnet 0 den Wechselrichter und 1 die zweite Phase. Bei `-r BAT_REQ_DCB_ALL_CELL_VOLTAGES -b 0 --channel 1` ist 1 der zweite Zellblock. Die neuen Kanalabfragen sind im Simulator geprüft. Die Unterstützung hängt von Gerät und Firmware ab. Containerwerte erscheinen als geordnete Liste von Feldern. So bleiben mehrfach vorkommende Tags erhalten.
+
+### Teilantwort bei Systemspezifikationen
+
+Bei `-r EMS_GET_SYS_SPECS -j` kann das Gerät einzelne Zahlenfelder mit RSCP-Code 6 als nicht verfügbar melden. Gibt es daneben verwertbare Werte, bleibt die Antwort lesbar. Das Programm gibt eine Warnung auf stderr aus und beendet den Abruf mit Exitcode 0. Das betroffene Feld enthält `"type":"error"`, `"code":6` und `"value":null`. Fehlen bei diesem Fehler alle verwertbaren Werte, endet die Abfrage mit Exitcode 1. Für andere Abfragen gilt diese Ausnahme nicht.

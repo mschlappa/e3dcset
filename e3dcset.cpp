@@ -391,7 +391,25 @@ static const char* errorDescription(uint32_t code) {
 }
 
 // Check all nested errors before printing any measurements from this frame.
-static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsigned depth = 0) {
+struct SpecStatus { bool missing = false, usable = false; };
+
+static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsigned depth = 0,
+                          SpecStatus* specs = nullptr) {
+    // Limit partial results strictly to GET_SYS_SPECS -> SYS_SPEC -> VALUE_INT.
+    SpecStatus state;
+    if (depth == 0 && g_ctx.werteAbfragen && g_ctx.leseTag == TAG_EMS_REQ_GET_SYS_SPECS &&
+        value.tag == TAG_EMS_GET_SYS_SPECS) specs = &state;
+    if (depth == 1 && value.tag != TAG_EMS_SYS_SPEC) specs = nullptr;
+    if (specs && depth == 2) {
+        if (value.tag == TAG_EMS_SYS_SPEC_VALUE_INT && value.dataType == RSCP::eTypeError &&
+            value.length == 4 && protocol.getValueAsUInt32(&value) == RSCP_ERR_NOT_AVAILABLE) {
+            specs->missing = true;
+            return true;
+        }
+        if ((value.tag == TAG_EMS_SYS_SPEC_VALUE_INT && value.dataType == RSCP::eTypeInt32) ||
+            (value.tag == TAG_EMS_SYS_SPEC_VALUE_STRING && value.dataType == RSCP::eTypeString && value.length))
+            specs->usable = true;
+    }
     static_assert(sizeof(SRscpTimestamp) == 12, "RSCP timestamp wire size");
     if (value.dataType == RSCP::eTypeBitfield) return value.length > 0;
     if (value.dataType == RSCP::eTypeError) {
@@ -423,12 +441,19 @@ static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsig
     if (protocol.parseData(value.data, value.length, children) < 0) return false;
     bool valid = true;
     for (const auto& child : children) {
-        if (!validResponse(protocol, child, depth + 1)) {
+        if (!validResponse(protocol, child, depth + 1, specs)) {
             valid = false;
             break;
         }
     }
     protocol.destroyValueData(children);
+    if (valid && state.missing) {
+        if (!state.usable) {
+            fprintf(stderr, "Keine verwertbaren Systemspezifikationen verfügbar.\n");
+            return false;
+        }
+        fprintf(stderr, "Teilantwort: Mindestens eine Systemspezifikation fehlt (Code 6).\n");
+    }
     return valid;
 }
 

@@ -8,8 +8,10 @@
 // Hold formatted fields until every expected response has been validated.
 // In particular, never pass half a JSON object to the EnergyLink history API.
 namespace json {
+std::string moduleKey(uint32_t response);
 std::string quote(const std::string& text);
 std::string decimal(double value, int precision = 2);
+std::string bitfield(const SRscpValue& value, size_t minBytes = 4);
 std::string scalar(RscpProtocol& protocol, const SRscpValue& value);
 std::string reading(RscpProtocol& protocol, const SRscpValue& value, const char* description);
 

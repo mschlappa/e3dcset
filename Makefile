@@ -1,8 +1,8 @@
 CXX ?= c++
 CXXFLAGS ?= -O2 -Wall -Wextra -std=c++11
 BUILD ?= .build
-COMMON = e3dcset.cpp JsonOutput.cpp Input.cpp RscpProtocol.cpp AES.cpp
-HEADERS = JsonOutput.h Input.h RscpProtocol.h RscpTypes.h RscpTags.h AES.h SocketConnection.h
+COMMON = ReadQuery.cpp TagFile.cpp e3dcset.cpp JsonOutput.cpp Input.cpp RscpProtocol.cpp AES.cpp
+HEADERS = ReadQuery.h TagFile.h JsonOutput.h Input.h RscpProtocol.h RscpTypes.h RscpTags.h AES.h SocketConnection.h
 SANITIZE = -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
 .PHONY: all clean test sanitize test-energylink

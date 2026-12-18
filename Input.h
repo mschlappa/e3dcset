@@ -35,9 +35,12 @@ struct CommandContext {
     bool werteAbfragen;
     bool quietMode;
     bool listTags;
+    bool checkTags = false;
+    bool explicitTags = false;
+    bool channelSpecified = false;
+    uint16_t channel = 0;
     int listCategory;
     bool historieAbfrage;
-    bool batContainerQuery;  // True wenn BAT_REQ_* Tag abgefragt wird
     bool modulInfoDump;      // True wenn alle Modul-Werte abgefragt werden (-m)
     bool setEPReserve;       // True wenn Notstromreserve gesetzt werden soll (-E)
     bool indexSpecified = false;
@@ -88,7 +91,6 @@ struct CommandContext {
         listTags(false),
         listCategory(0),
         historieAbfrage(false),
-        batContainerQuery(false),
         modulInfoDump(false),
         setEPReserve(false),
         rawOutput(false),
@@ -125,7 +127,8 @@ enum TagCategory {
     CATEGORY_INFO = 7,
     CATEGORY_DB = 8,
     CATEGORY_SYS = 9,
-    CATEGORY_MAX = 10  // Für Validierung
+    CATEGORY_EP = 10,
+    CATEGORY_MAX = 11  // Für Validierung
 };
 
 [[noreturn]] void invalid(const char* reason);

@@ -2,7 +2,7 @@
 
 [Übersicht](../README.md) · [EnergyLink](ENERGYLINK.md) · [Umstieg](MIGRATION.md)
 
-Ein Aufruf hat genau eine Aufgabe. Wer einen Wert liest, kann im selben Aufruf keine Einstellung ändern. Doppelte Optionen, unzulässige Kombinationen und ungültige Zahlen führen vor dem Verbindungsaufbau zu einem Fehler.
+Ein Aufruf hat genau eine Aufgabe. Die CLI trennt Messabfragen und explizite Steuerbefehle. Bei eigenen Kennungen muss der Anwender die RSCP-Funktion vor dem Einsatz prüfen. Doppelte Optionen, unzulässige Kombinationen und ungültige Zahlen führen vor dem Verbindungsaufbau zu einem Fehler.
 
 ## Hilfe und Dateien
 
@@ -11,13 +11,14 @@ Ein Aufruf hat genau eine Aufgabe. Wer einen Wert liest, kann im selben Aufruf k
 | `-h`, `--help` | Hilfe ausgeben und beenden |
 | `-p DATEI` | Konfiguration wählen. Standard ist `e3dcset.config` |
 | `-t DATEI` | Tag-Definitionen wählen. Standard ist `e3dcset.tags` |
+| `--check-tags` | Tag-Datei lokal auf Syntax und doppelte Namen prüfen. Nur mit `-t` kombinierbar |
 | `-l [NUMMER]` | Tags lokal auflisten. Ohne Nummer oder mit `0` erscheint die Übersicht |
 
 Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. `-l` funktioniert ohne Geräteverbindung und ohne Anmeldedaten.
 
-| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
-|---|---|---|---|---|---|---|---|---|
-| EMS | BAT | PVI | PM | WB | DCDC | INFO | DB | SYS |
+| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|
+| EMS | BAT | PVI | PM | WB | DCDC | INFO | DB | SYS | EP |
 
 ## Messwerte lesen
 
@@ -35,7 +36,8 @@ Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. `-l` funktioni
 | Option | Bedeutung |
 |---|---|
 | `-r TAG` | Einen Request-Tag lesen. Name, Dezimalzahl oder Hexwert mit `0x` sind möglich. Response-Tags werden abgewiesen. |
-| `-b N`, `-i N` | Index für einen BAT- oder PVI-Messwert mit `-r`. Standard ist 0. Nur eine der beiden Schreibweisen verwenden. |
+| `-b N`, `-i N` | Geräteindex für BAT, PVI, PM, DCDC oder WB (WB maximal 255) mit `-r`. Standard ist 0. Nur eine der beiden Schreibweisen verwenden. |
+| `--channel N` | Zusätzlicher Index ab 0 für die gekennzeichneten PVI-Werte (Phase, String oder Sensor, maximal 255) und BAT-Zelllisten (Block, maximal 65535). |
 | `-m N` | Batteriemodul mit allen gemeldeten Zellblöcken lesen. Der Index steht direkt hinter `-m`. |
 | `--info` | Seriennummer, Produktionsdatum und Softwareversion abfragen. |
 | `-q` | Nur den Messwert ausgeben. Gilt für `-r`. |
@@ -124,4 +126,24 @@ fi
 | Historie fehlt | Ein abgeschlossenes Datum im verfügbaren Zeitraum wählen und Zeitzone prüfen. |
 | Bestätigung fehlt | Vor einer Wiederholung den tatsächlichen Gerätezustand kontrollieren. Auch ein Teil des Auftrags kann wirksam sein. |
 
-Eigene Tag-Namen lassen sich in einer Kopie der [Tag-Datei](../e3dcset.tags) ergänzen. Unter `[EMS]` steht beispielsweise `EMS_POWER_PV = 0x01000001 # PV-Leistung in Watt`. Der Abschnitt `[INTERPRETATIONS]` ordnet einem Paar aus Tag und Wert einen Text zu. Die Kopie mit `-t` auswählen.
+## Eigene Tags
+
+Die [Tag-Datei](../e3dcset.tags) ordnet Namen und Beschreibungen den RSCP-Kennungen zu. Für eine einfache Anfrage ohne zusätzliche Parameter genügt ein Eintrag im passenden Abschnitt. Beispiel für einen zweiten Namen derselben PV-Leistung
+
+```ini
+[EMS]
+MEINE_PV_LEISTUNG = 0x01000001 # PV-Leistung in Watt
+```
+
+Namen sind unabhängig von der Großschreibung eindeutig. Erlaubt sind Buchstaben von A bis Z, Ziffern, Punkt, Bindestrich und Unterstrich. Die erste Stelle darf keine Ziffer sein. Eine Kennung besteht aus `0x` und acht Hexziffern. Null ist ungültig. Im Abschnitt `[INTERPRETATIONS]` ordnet etwa `0x02000001:1 = Ja` einem Zahlenwert einen Text zu.
+
+```sh
+./e3dcset --check-tags -t meine.tags
+./e3dcset -l 1 -t meine.tags
+```
+
+Beide Aufrufe funktionieren ohne Geräteverbindung und Zugangsdaten. Fehler nennen Datei und Zeile. Alte EP-Zeilen mit Doppelpunkten am Ende der bisherigen Datei erkennt die Prüfung als Fehler. Übernimm dafür den neuen Abschnitt `[EP]`. Die Modulabfrage `-m 0 -j` verwendet feste JSON-Feldnamen, auch wenn Tag-Namen geändert wurden. Sie ignoriert die Tag-Datei einschließlich eines expliziten `-t`-Pfads. Prüfe eine solche Datei separat mit `--check-tags`.
+
+**Nur vertrauenswürdige Kennungen verwenden.** Die Dateiprüfung kann weder die Geräteunterstützung noch die Wirkung eines Befehls feststellen. Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle. Nie pauschal die ganze Liste mit `-r` senden. Komplexe Protokollabläufe wie `-m` und `-H` erfordern eigene Programmlogik.
+
+Bei `-r PVI_AC_POWER -b 0 --channel 1` bezeichnet 0 den Wechselrichter und 1 die zweite Phase. Bei `-r BAT_REQ_DCB_ALL_CELL_VOLTAGES -b 0 --channel 1` ist 1 der zweite Zellblock. Die neuen Kanalabfragen sind im Simulator geprüft. Die Unterstützung hängt von Gerät und Firmware ab. Containerwerte erscheinen als geordnete Liste von Feldern. So bleiben mehrfach vorkommende Tags erhalten.

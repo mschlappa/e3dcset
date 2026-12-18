@@ -2,6 +2,8 @@
 # Format: TAG_NAME = HEX_WERT # Beschreibung
 # oder für Interpretationen: HEX_WERT:WERT = Interpretation
 
+# Nur für vertrauenswürdige Definitionen. Eine Kennung allein belegt keine Lesefunktion.
+# DATA, INDEX, Antwort- und Parameterfelder dienen als Referenz. Historie über -H.
 [EMS]
 EMS_POWER_PV = 0x01000001 # PV-Leistung in Watt
 EMS_POWER_BAT = 0x01000002 # Batterie-Leistung (+ Laden / - Entladen)
@@ -18,9 +20,21 @@ EMS_STATUS = 0x01000040 # EMS-Status
 EMS_GET_IDLE_PERIODS = 0x01000080 # Leerlaufperioden abrufen
 EMS_GET_POWER_SETTINGS = 0x0100008B # Leistungseinstellungen abrufen
 EMS_GET_MANUAL_CHARGE = 0x0100008E # Manuelle Ladung abrufen
-EMS_START_MANUAL_CHARGE = 0x0100008F # Manuelle Ladung starten
-EMS_EMERGENCY_POWER_STATUS = 0x01000095 # Notstrom-Status
-EMS_GET_SYS_SPECS = 0x01000098 # System-Spezifikationen
+EMS_START_MANUAL_CHARGE = 0x0100008F # Steuerbefehl, nur über die Ladefunktion
+EMS_EMERGENCY_POWER_STATUS = 0x01000073 # Notstrom-Status
+EMS_GET_SYS_SPECS = 0x01000097 # System-Spezifikationen
+EMS_INSTALLED_PEAK_POWER = 0x01000013 # Installierte Spitzenleistung
+EMS_AC_POWER_LIMIT = 0x01000025 # AC-Leistungsgrenze
+EMS_REMAINING_BAT_CHARGE_POWER = 0x01000071 # Verbleibende Ladeleistung
+EMS_REMAINING_BAT_DISCHARGE_POWER = 0x01000072 # Verbleibende Entladeleistung
+EMS_USED_CHARGE_LIMIT = 0x01000041 # Wirksame Ladegrenze
+EMS_BAT_CHARGE_LIMIT = 0x01000042 # Batterieseitige Ladegrenze
+EMS_DCDC_CHARGE_LIMIT = 0x01000043 # Wandlerseitige Ladegrenze
+EMS_USER_CHARGE_LIMIT = 0x01000044 # Benutzerdefinierte Ladegrenze
+EMS_USED_DISCHARGE_LIMIT = 0x01000045 # Wirksame Entladegrenze
+EMS_BAT_DISCHARGE_LIMIT = 0x01000046 # Batterieseitige Entladegrenze
+EMS_DCDC_DISCHARGE_LIMIT = 0x01000047 # Wandlerseitige Entladegrenze
+EMS_USER_DISCHARGE_LIMIT = 0x01000048 # Benutzerdefinierte Entladegrenze
 
 [BAT]
 BAT_REQ_DATA = 0x03040000 # Batterie-Daten Container (REQUEST)
@@ -51,7 +65,7 @@ BAT_REQ_DCB_COUNT = 0x0300000D # Anzahl DCB Module
 BAT_DCB_COUNT = 0x0380000D # Anzahl DCB Module
 BAT_REQ_INFO = 0x03000020 # Batterie-Info (allgemein)
 BAT_INFO = 0x03800020 # Batterie-Info Container
-BAT_REQ_DCB_INFO = 0x03000042 # DCB-Zellblock-Info (gibt Container-Array zurück)
+BAT_REQ_DCB_INFO = 0x03000042 # Zellblockinformationen über -m
 BAT_DCB_INFO = 0x03800042 # DCB-Zellblock-Info Container
 BAT_REQ_DEVICE_STATE = 0x03060000 # Geräte-Status REQUEST
 BAT_DEVICE_STATE = 0x03860000 # Geräte-Status RESPONSE
@@ -90,6 +104,15 @@ BAT_DCB_STATUS = 0x03800306 # Status Flags
 BAT_DCB_WARNING = 0x03800307 # Warning Flags
 BAT_DCB_ALARM = 0x03800308 # Alarm Flags
 BAT_DCB_ERROR = 0x03800309 # Error Flags
+BAT_REQ_EOD_VOLTAGE = 0x03000006 # Entladeschlussspannung
+BAT_REQ_MAX_DCB_CELL_CURRENT = 0x03000012 # Höchster Zellstrom
+BAT_REQ_MIN_DCB_CELL_CURRENT = 0x03000013 # Niedrigster Zellstrom
+BAT_REQ_MAX_DCB_CELL_VOLTAGE = 0x03000014 # Höchste Zellspannung
+BAT_REQ_MIN_DCB_CELL_VOLTAGE = 0x03000015 # Niedrigste Zellspannung
+BAT_REQ_MAX_DCB_CELL_TEMPERATURE = 0x03000016 # Höchste Zelltemperatur
+BAT_REQ_MIN_DCB_CELL_TEMPERATURE = 0x03000017 # Niedrigste Zelltemperatur
+BAT_REQ_DCB_ALL_CELL_TEMPERATURES = 0x03000018 # Zelltemperaturen, --channel Block
+BAT_REQ_DCB_ALL_CELL_VOLTAGES = 0x0300001A # Zellspannungen, --channel Block
 
 [PVI]
 PVI_DATA = 0x02040000 # PV-Wechselrichter Daten Container
@@ -100,13 +123,23 @@ PVI_DEVICE_STATE = 0x02060000 # Geräte-Status
 PVI_TYPE = 0x02000009 # Wechselrichter-Typ
 PVI_COS_PHI = 0x02000060 # Cos Phi (Leistungsfaktor)
 PVI_VOLTAGE_MONITORING = 0x02000070 # Spannungsüberwachung
-PVI_FREQUENCY_UNDER_OVER = 0x02000078 # Frequenz Über-/Unterspannung
-PVI_SYSTEM_MODE = 0x0200007A # System-Modus
-PVI_POWER_MODE = 0x0200007E # Leistungs-Modus
-PVI_TEMPERATURE = 0x02000026 # Temperatur (°C)
-PVI_SERIAL_NUMBER = 0x02000029 # Seriennummer
-PVI_VERSION = 0x0200002B # Firmware-Version
-PVI_AC_MAX_PHASE_COUNT = 0x02000036 # Maximale Anzahl Phasen
+PVI_FREQUENCY_UNDER_OVER = 0x02000080 # Frequenz Über-/Unterspannung
+PVI_SYSTEM_MODE = 0x02000085 # System-Modus
+PVI_POWER_MODE = 0x02000087 # Leistungs-Modus
+PVI_TEMPERATURE = 0x02000100 # Temperatur (°C), --channel Sensor
+PVI_SERIAL_NUMBER = 0x020ABC01 # Seriennummer
+PVI_VERSION = 0x020ABC02 # Firmware-Version
+PVI_AC_MAX_PHASE_COUNT = 0x020AC000 # Maximale Anzahl Phasen
+PVI_TEMPERATURE_COUNT = 0x02000101 # Anzahl der Temperaturfühler
+PVI_MIN_TEMPERATURE = 0x02000103 # Minimale Temperatur
+PVI_MAX_TEMPERATURE = 0x02000102 # Maximale Temperatur
+PVI_DC_MAX_STRING_COUNT = 0x020DC000 # Maximale Anzahl PV-Strings
+PVI_AC_POWER = 0x020AC001 # AC-Leistung, --channel Phase
+PVI_AC_CURRENT = 0x020AC003 # AC-Strom, --channel Phase
+PVI_AC_VOLTAGE = 0x020AC002 # AC-Spannung, --channel Phase
+PVI_DC_POWER = 0x020DC001 # DC-Leistung, --channel String
+PVI_DC_CURRENT = 0x020DC003 # DC-Strom, --channel String
+PVI_DC_VOLTAGE = 0x020DC002 # DC-Spannung, --channel String
 
 [PM]
 PM_DATA = 0x05040000 # Leistungsmesser Daten Container
@@ -126,6 +159,10 @@ PM_VOLTAGE_L2 = 0x05000012 # Spannung Phase L2 (V)
 PM_VOLTAGE_L3 = 0x05000013 # Spannung Phase L3 (V)
 PM_TYPE = 0x05000014 # Leistungsmesser-Typ
 PM_DEVICE_STATE = 0x05060000 # Geräte-Status
+PM_GET_PHASE_ELIMINATION = 0x05000018 # Phasenausblendung
+PM_COMM_STATE = 0x05000050 # Kommunikationsstatus
+PM_DEVICE_NAME = 0x050000B1 # Zählername
+PM_IS_CAN_SILENCE = 0x0500000E # CAN-Ruhe
 
 [WB]
 WB_DATA = 0x0E040000 # Wallbox Daten Container
@@ -141,6 +178,13 @@ WB_DEVICE_STATE = 0x0E060000 # Geräte-Status
 WB_PM_POWER_L1 = 0x0E00000C # Leistung Phase L1 (W)
 WB_PM_POWER_L2 = 0x0E00000D # Leistung Phase L2 (W)
 WB_PM_POWER_L3 = 0x0E00000E # Leistung Phase L3 (W)
+WB_PM_ENERGY_L1 = 0x0E000012 # Zählerenergie L1
+WB_PM_ENERGY_L2 = 0x0E000013 # Zählerenergie L2
+WB_PM_ENERGY_L3 = 0x0E000014 # Zählerenergie L3
+WB_PM_ACTIVE_PHASES = 0x0E00000F # Aktive Phasen am Zähler
+WB_PM_ERROR_CODE = 0x0E000016 # Zählerfehler
+WB_AVAILABLE_SOLAR_POWER = 0x0E041000 # Verfügbare Solarleistung
+WB_NUMBER_PHASES = 0x0E04103B # Anzahl Phasen
 
 [DCDC]
 DCDC_DATA = 0x04040000 # DC/DC-Wandler Daten Container
@@ -156,6 +200,7 @@ DCDC_SERIAL_NUMBER = 0x0400000A # Seriennummer
 DCDC_BOARD_VERSION = 0x0400000B # Board-Version
 DCDC_STATUS = 0x04000010 # Status
 DCDC_DEVICE_STATE = 0x04060000 # Geräte-Status
+DCDC_STATUS_AS_STRING = 0x04000013 # Status als Text
 
 [INFO]
 INFO_SERIAL_NUMBER = 0x0A000001 # Seriennummer des Systems
@@ -172,6 +217,9 @@ INFO_TIME = 0x0A00000E # Systemzeit
 INFO_UTC_TIME = 0x0A00000F # UTC Zeit
 INFO_TIME_ZONE = 0x0A000010 # Zeitzone
 INFO_SW_RELEASE = 0x0A000019 # Software-Version
+INFO_PLATFORM_TYPE = 0x0A00001C # Plattformtyp
+INFO_IS_CALIBRATED = 0x0A00001D # Kalibrierstatus
+INFO_HW_TIME = 0x0A000020 # Hardwarezeit
 
 [DB]
 DB_REQ_HISTORY_DATA_DAY = 0x06000100 # Historische Tagesdaten abfragen (Container)
@@ -200,6 +248,21 @@ DB_AUTARKY = 0x0680000D # Response: Autarkiegrad (%)
 [SYS]
 SYS_REQ_IS_SYSTEM_REBOOTING = 0x0C000002 # Neustartstatus abfragen
 
+[EP]
+EP_REQ_EP_RESERVE = 0x1B000009 # Notstromreserve abfragen
+EP_REQ_SET_EP_RESERVE = 0x1B000010 # Steuerbefehl, nur über -E
+EP_EP_RESERVE = 0x1B800009 # Notstromreserve Response
+EP_SET_EP_RESERVE = 0x1B800010 # Notstromreserve gesetzt Response
+EP_PARAM_INDEX = 0x1B040000 # Parameter-Index
+EP_PARAM_EP_RESERVE = 0x1B040023 # Reserve in Prozent (0-50%)
+EP_PARAM_EP_RESERVE_ENERGY = 0x1B040033 # Reserve in Wh
+EP_PARAM_EP_RESERVE_MAX_ENERGY = 0x1B040034 # Max Reserve in Wh
+EP_REQ_IS_READY_FOR_SWITCH = 0x0B000003 # Bereit zum Umschalten
+EP_REQ_IS_GRID_CONNECTED = 0x0B000004 # Mit Netz verbunden
+EP_REQ_IS_ISLAND_GRID = 0x0B000005 # Inselnetz aktiv
+EP_REQ_IS_INVALID_STATE = 0x0B000006 # Ungültiger Zustand
+EP_REQ_IS_POSSIBLE = 0x0B000007 # Notstrom möglich
+
 [INTERPRETATIONS]
 # EMS_COUPLING_MODE (0x01000009)
 0x01000009:0 = DC-gekoppelt
@@ -217,30 +280,29 @@ SYS_REQ_IS_SYSTEM_REBOOTING = 0x0C000002 # Neustartstatus abfragen
 0x01000040:16 = Bit 4: Leistungsabregelung aktiv
 0x01000040:32 = Bit 5: Ladesperrzeit aktiv
 0x01000040:64 = Bit 6: Entladesperrzeit aktiv
-0x01000040:128 = Bit 7: Wallbox-Vorrang
-0x01000040:256 = Bit 8: Notstrom-Test läuft
+0x01000040:128 = Bit 7: Fernsteuerung aktiv
+0x01000040:256 = Bit 8: Notstromreserve erreicht
+0x01000040:512 = Bit 9: Batterietraining aktiv
 
 # EMS_MODE (0x01000011)
-0x01000011:0 = Normal/Automatik
-0x01000011:1 = Leerlauf (keine Ladung/Entladung)
-0x01000011:2 = Entladung
-0x01000011:3 = Ladung (von PV)
-0x01000011:4 = Netzladung
+0x01000011:0 = Leerlauf
+0x01000011:1 = Entladung
+0x01000011:2 = Ladung
 
-# EMS_EMERGENCY_POWER_STATUS (0x01000095)
-0x01000095:0 = Nicht möglich
-0x01000095:1 = Aktiv
-0x01000095:2 = Nicht aktiv
-0x01000095:3 = Nicht verfügbar
-0x01000095:4 = Inselbetrieb
+# EMS_EMERGENCY_POWER_STATUS (0x01000073)
+0x01000073:0 = Nicht möglich
+0x01000073:1 = Aktiv
+0x01000073:2 = Nicht aktiv
+0x01000073:3 = Nicht verfügbar
+0x01000073:4 = Wechsel in den Inselbetrieb
 
 # PVI_ON_GRID (0x02000001) - Boolean
 0x02000001:0 = Nein
 0x02000001:1 = Ja
 
 # EMS_POWER_LIMITS_USED - Boolean
-0x01800065:0 = Nein
-0x01800065:1 = Ja
+0x01000100:0 = Nein
+0x01000100:1 = Ja
 
 # Status/Error Codes - 0 bedeutet immer OK
 0x0300000A:0 = OK (kein Fehler)
@@ -248,14 +310,3 @@ SYS_REQ_IS_SYSTEM_REBOOTING = 0x0C000002 # Neustartstatus abfragen
 0x0500000A:0 = OK (kein Fehler)
 0x0E000005:0 = OK (kein Fehler)
 0x04000010:0 = OK (kein Fehler)
-
-# Emergency Power (EP) Tags - Kategorie 10 (Notstrom)
-# Namespace 0x1B
-EP_REQ_EP_RESERVE:0x1B000009:Notstromreserve abfragen
-EP_REQ_SET_EP_RESERVE:0x1B000010:Notstromreserve setzen
-EP_EP_RESERVE:0x1B800009:Notstromreserve Response
-EP_SET_EP_RESERVE:0x1B800010:Notstromreserve gesetzt Response
-EP_PARAM_INDEX:0x1B040000:Parameter-Index
-EP_PARAM_EP_RESERVE:0x1B040023:Reserve in Prozent (0-50%)
-EP_PARAM_EP_RESERVE_ENERGY:0x1B040033:Reserve in Wh
-EP_PARAM_EP_RESERVE_MAX_ENERGY:0x1B040034:Max Reserve in Wh

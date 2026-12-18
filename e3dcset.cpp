@@ -6,6 +6,8 @@
 #include <time.h>
 #include <cmath>
 #include "Input.h"
+#include "TagFile.h"
+#include "ReadQuery.h"
 #include "JsonOutput.h"
 #include <map>
 #include <set>
@@ -38,120 +40,7 @@ static bool debug = false;
 static CommandContext g_ctx;
 static json::Output output;
 
-// Kategorie-Deskriptoren
-struct CategoryDescriptor {
-    int id;
-    const char* shortName;
-    const char* fullName;
-};
-
-static const CategoryDescriptor categoryDescriptors[] = {
-    {CATEGORY_EMS, "EMS", "Energy Management"},
-    {CATEGORY_BAT, "BAT", "Battery"},
-    {CATEGORY_PVI, "PVI", "PV Inverter"},
-    {CATEGORY_PM, "PM", "Power Meter"},
-    {CATEGORY_WB, "WB", "Wallbox"},
-    {CATEGORY_DCDC, "DCDC", "DC/DC Converter"},
-    {CATEGORY_INFO, "INFO", "System Info"},
-    {CATEGORY_DB, "DB", "Database"},
-    {CATEGORY_SYS, "SYS", "System"}
-};
-static const int NUM_CATEGORIES = sizeof(categoryDescriptors) / sizeof(categoryDescriptors[0]);
-
-// Datenstrukturen für geladene Tags
-struct TagInfo {
-    std::string name;
-    uint32_t hex;
-    std::string description;
-};
-
-std::map<int, std::vector<TagInfo>> loadedTags;  // category -> tags
-std::map<std::string, std::string> loadedInterpretations;  // "hex:value" -> interpretation
-
-// Tag-Datei laden
-void loadTagsFile(const char* filename) {
-    FILE* fp = fopen(filename, "r");
-    if (!fp) {
-        fprintf(stderr, "FEHLER: Tag-Datei '%s' nicht gefunden!\n", filename);
-        fprintf(stderr, "Das Tool benötigt die Tag-Definitions-Datei zum Betrieb.\n");
-        fprintf(stderr, "Bitte stellen Sie sicher, dass 'e3dcset.tags' im aktuellen Verzeichnis vorhanden ist,\n");
-        fprintf(stderr, "oder geben Sie den Pfad mit -t an.\n\n");
-        exit(EXIT_FAILURE);
-    }
-
-    char line[512];
-    int currentCategory = 0;
-
-    while (fgets(line, sizeof(line), fp)) {
-        // Kommentare und leere Zeilen überspringen
-        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
-
-        // Trim newline
-        line[strcspn(line, "\r\n")] = 0;
-
-        // Kategorie-Header [EMS], [BAT], etc.
-        if (line[0] == '[') {
-            if (strstr(line, "[EMS]")) currentCategory = 1;
-            else if (strstr(line, "[BAT]")) currentCategory = 2;
-            else if (strstr(line, "[PVI]")) currentCategory = 3;
-            else if (strstr(line, "[PM]")) currentCategory = 4;
-            else if (strstr(line, "[WB]")) currentCategory = 5;
-            else if (strstr(line, "[DCDC]")) currentCategory = 6;
-            else if (strstr(line, "[INFO]")) currentCategory = 7;
-            else if (strstr(line, "[DB]")) currentCategory = 8;
-            else if (strstr(line, "[SYS]")) currentCategory = 9;
-            else if (strstr(line, "[INTERPRETATIONS]")) currentCategory = 100;
-            continue;
-        }
-
-        if (currentCategory == 100) {
-            // Interpretation: 0x01000009:2 = AC-gekoppelt
-            char hexStr[32], interp[256];
-            if (sscanf(line, "%31[^=] = %255[^\n]", hexStr, interp) == 2) {
-                // Trim whitespace
-                char* h = hexStr; while (*h == ' ') h++;
-                char* hEnd = h + strlen(h) - 1; while (hEnd > h && *hEnd == ' ') *hEnd-- = 0;
-                char* i = interp; while (*i == ' ') i++;
-                char* iEnd = i + strlen(i) - 1; while (iEnd > i && *iEnd == ' ') *iEnd-- = 0;
-
-                loadedInterpretations[std::string(h)] = std::string(i);
-            }
-        } else if (currentCategory >= 1 && currentCategory <= 9) {
-            // Tag: EMS_POWER_PV = 0x01000001 # PV-Leistung in Watt
-            char tagName[64], hexStr[32], desc[256];
-            char* hashPos = strchr(line, '#');
-
-            if (hashPos) {
-                *hashPos = '\0';
-                hashPos++;
-                // Trim description
-                while (*hashPos == ' ') hashPos++;
-                strncpy(desc, hashPos, sizeof(desc) - 1);
-                desc[sizeof(desc) - 1] = '\0';
-            } else {
-                desc[0] = '\0';
-            }
-
-            if (sscanf(line, "%63[^=] = %31s", tagName, hexStr) == 2) {
-                // Trim whitespace from tagName
-                char* t = tagName; while (*t == ' ') t++;
-                char* tEnd = t + strlen(t) - 1; while (tEnd > t && *tEnd == ' ') *tEnd-- = 0;
-
-                TagInfo info;
-                info.name = std::string(t);
-                info.hex = (uint32_t)strtoul(hexStr, NULL, 16);
-                info.description = std::string(desc);
-
-                loadedTags[currentCategory].push_back(info);
-            }
-        }
-    }
-
-    fclose(fp);
-    DEBUG("Tag-Datei '%s' erfolgreich geladen\n", filename);
-}
-
-constexpr uint32_t ResponseBit = 0x00800000u;
+static TagFile tagFile;
 using Tags = std::set<uint32_t>;
 
 static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
@@ -186,33 +75,9 @@ static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
             }
         }
 
-        if (g_ctx.werteAbfragen){
-                expected.insert(g_ctx.leseTag | ResponseBit);
-                DEBUG("Anfrage Tag 0x%08X\n", g_ctx.leseTag);
-
-                // Check if this is a BAT_REQ_* tag (0x0300xxxx range) - needs BAT_REQ_DATA container
-                if ((g_ctx.leseTag & 0xFF000000) == 0x03000000 && (g_ctx.leseTag & 0x00FF0000) == 0x00000000) {
-                    DEBUG("BAT_REQ_* Tag erkannt - erstelle BAT_REQ_DATA Container\n");
-                    SRscpValue batContainer;
-                    protocol.createContainerValue(&batContainer, TAG_BAT_REQ_DATA);
-                    if (status == RSCP::OK) status = protocol.appendValue(&batContainer, TAG_BAT_INDEX, g_ctx.batIndex);
-                    if (status == RSCP::OK) status = protocol.appendValue(&batContainer, g_ctx.leseTag);
-                    if (status == RSCP::OK) status = protocol.appendValue(&rootValue, batContainer);
-                    protocol.destroyValueData(batContainer);
-                    expected = {TAG_BAT_DATA};
-                    g_ctx.batContainerQuery = true;
-                } else if ((g_ctx.leseTag & 0xFFFF0000u) == 0x02000000u) {
-                    SRscpValue pvi = {};
-                    protocol.createContainerValue(&pvi, TAG_PVI_REQ_DATA);
-                    if (status == RSCP::OK) status = protocol.appendValue(&pvi, TAG_PVI_INDEX, g_ctx.batIndex);
-                    if (status == RSCP::OK) status = protocol.appendValue(&pvi, g_ctx.leseTag);
-                    if (status == RSCP::OK) status = protocol.appendValue(&rootValue, pvi);
-                    protocol.destroyValueData(pvi);
-                    expected = {TAG_PVI_DATA};
-                } else {
-                    if (status == RSCP::OK) status = protocol.appendValue(&rootValue, g_ctx.leseTag);
-                    g_ctx.batContainerQuery = false;
-                }
+        if (g_ctx.werteAbfragen) {
+            expected.insert(query::expected(g_ctx.leseTag));
+            if (status == RSCP::OK) status = query::append(protocol, rootValue, g_ctx);
         }
 
         if (g_ctx.modulInfoDump){
@@ -239,7 +104,6 @@ static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
 
                 if (status == RSCP::OK) status = protocol.appendValue(&rootValue, batContainer);
                 protocol.destroyValueData(batContainer);
-                g_ctx.batContainerQuery = true;
         }
 
         if (g_ctx.historieAbfrage){
@@ -361,31 +225,6 @@ static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
     return status;
 }
 
-// Get tag description from loaded tags (search all categories)
-static const TagInfo* lookupTag(uint32_t tag) {
-    // Module JSON historically uses the request name when both tags exist.
-    for (uint32_t candidate : {tag & ~ResponseBit, tag}) {
-        for (const auto& category : loadedTags) {
-            for (const auto& info : category.second)
-                if (info.hex == candidate) return &info;
-        }
-    }
-    return nullptr;
-}
-
-const char* getTagDescription(uint32_t tag) {
-    const auto* info = lookupTag(tag);
-    return info ? info->description.c_str() : nullptr;
-}
-
-static std::string tagName(uint32_t tag) {
-    const auto* info = lookupTag(tag);
-    if (info) return info->name;
-    char hex[16];
-    snprintf(hex, sizeof(hex), "0x%08X", tag);
-    return hex;
-}
-
 // Format millisecond Unix epoch timestamp to human-readable string
 std::string formatTimestamp(uint64_t milliseconds) {
     time_t seconds = milliseconds / 1000;
@@ -398,37 +237,12 @@ std::string formatTimestamp(uint64_t milliseconds) {
     return std::string(buffer);
 }
 
-const char* interpretValue(uint32_t tag, int64_t value) {
-    // Suche Interpretation in geladenen Daten aus e3dcset.tags
-    char key[64];
-    snprintf(key, sizeof(key), "0x%08X:%lld", tag, (long long)value);
-    auto it = loadedInterpretations.find(std::string(key));
-    if (it != loadedInterpretations.end()) {
-        return it->second.c_str();
-    }
-
-    // Falls RESPONSE-Tag: Versuche mit REQUEST-Tag (zweites Byte & 0x7F)
-    uint8_t secondByte = (tag >> 16) & 0xFF;
-    if (secondByte >= 0x80) {
-        // Konvertiere RESPONSE zu REQUEST: zweites Byte AND 0x7F
-        uint32_t requestTag = tag & ~ResponseBit;
-        snprintf(key, sizeof(key), "0x%08X:%lld", requestTag, (long long)value);
-        it = loadedInterpretations.find(std::string(key));
-        if (it != loadedInterpretations.end()) {
-            return it->second.c_str();
-        }
-    }
-
-    // Keine Interpretation verfügbar
-    return NULL;
-}
-
 // Unified value formatter - eliminiert Code-Duplikation in Response-Handling
 void printFormattedValue(uint32_t tag, const char* valueStr, int64_t numericValue) {
     if (g_ctx.quietMode) {
         printf("%s\n", valueStr);
     } else {
-        const char* interp = interpretValue(tag, numericValue);
+        const char* interp = tagFile.interpret(tag, numericValue);
         if (interp) {
             printf("%s (%s)\n", valueStr, interp);
         } else {
@@ -468,16 +282,16 @@ static bool printDCB(RscpProtocol* protocol, SRscpValue* container) {
         for (const auto& pair : dcbData[g_ctx.currentDCBIndex]) {
             const auto& value = pair.second;
             if (pair.first == TAG_BAT_DCB_LAST_MESSAGE_TIMESTAMP && value.dataType == RSCP::eTypeUInt64)
-                block.text(tagName(pair.first), formatTimestamp(protocol->getValueAsUInt64(&value)));
+                block.text(json::moduleKey(pair.first), formatTimestamp(protocol->getValueAsUInt64(&value)));
             else
-                block.add(tagName(pair.first), json::scalar(*protocol, value));
+                block.add(json::moduleKey(pair.first), json::scalar(*protocol, value));
         }
         output.blocks[g_ctx.currentDCBIndex] = block;
     } else if (matched && !g_ctx.quietMode) {
         for (auto& dcbPair : dcbData) {
             printf("Zellblock #%u\n", dcbPair.first);
             for (auto& tagValuePair : dcbPair.second) {
-                const char* label = getTagDescription(tagValuePair.first);
+                const char* label = tagFile.description(tagValuePair.first);
                 if (label) {
                     printf("%s\n", label);
                 } else {
@@ -537,16 +351,7 @@ static bool printDCB(RscpProtocol* protocol, SRscpValue* container) {
                         break;
                     }
                     case RSCP::eTypeBitfield: {
-                        // Bitfield als Hex ausgeben
-                        uint32_t bitfield = 0;
-                        if (tagValuePair.second.length == 1) {
-                            bitfield = protocol->getValueAsUChar8(&tagValuePair.second);
-                        } else if (tagValuePair.second.length == 2) {
-                            bitfield = protocol->getValueAsUInt16(&tagValuePair.second);
-                        } else if (tagValuePair.second.length == 4) {
-                            bitfield = protocol->getValueAsUInt32(&tagValuePair.second);
-                        }
-                        printf("  0x%0*X\n", tagValuePair.second.length * 2, bitfield);
+                        printf("  %s\n", json::bitfield(tagValuePair.second, 0).c_str());
                         break;
                     }
                     case RSCP::eTypeByteArray: {
@@ -587,7 +392,13 @@ static const char* errorDescription(uint32_t code) {
 
 // Check all nested errors before printing any measurements from this frame.
 static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsigned depth = 0) {
+    static_assert(sizeof(SRscpTimestamp) == 12, "RSCP timestamp wire size");
+    if (value.dataType == RSCP::eTypeBitfield) return value.length > 0;
     if (value.dataType == RSCP::eTypeError) {
+        if (value.length != 4) {
+            fprintf(stderr, "Fehler: Tag 0x%08X, Fehlercode mit Länge %u\n", value.tag, unsigned(value.length));
+            return false;
+        }
         uint32_t code = protocol.getValueAsUInt32(&value);
         fprintf(stderr, "Fehler: Tag 0x%08X, Code %u (%s)\n", value.tag, code, errorDescription(code));
         return false;
@@ -636,10 +447,21 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
         else printf("%-18s%s\n", (std::string(label) + ":").c_str(), text.c_str());
         return 0;
     }
-    if (g_ctx.jsonOutput && g_ctx.werteAbfragen && response->tag != TAG_RSCP_AUTHENTICATION &&
-        response->tag != TAG_BAT_DATA && response->tag != TAG_PVI_DATA) {
-        output.result = json::reading(*protocol, *response, getTagDescription(response->tag));
-        return 0;
+    if (g_ctx.werteAbfragen && response->tag != TAG_RSCP_AUTHENTICATION) {
+        const auto id = g_ctx.leseTag;
+        const char* description = tagFile.description(id);
+        if ((id == TAG_EP_REQ_EP_RESERVE || id == TAG_EMS_REQ_GET_SYS_SPECS) &&
+            (response->dataType != RSCP::eTypeContainer || !response->length)) return -1;
+        if (g_ctx.jsonOutput) {
+            output.result = (id >> 24) == 0x03 ? json::scalar(*protocol, *response)
+                : json::reading(*protocol, *response, description);
+            return output.result == "null" ? -1 : 0;
+        }
+        if (response->dataType == RSCP::eTypeContainer) {
+            if (!g_ctx.quietMode && description) printf("%s\n", description);
+            printf("%s\n", json::scalar(*protocol, *response).c_str());
+            return 0;
+        }
     }
     // check the SRscpValue TAG to detect which response it is
     switch(response->tag){
@@ -754,45 +576,14 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
         }
         break;
     }
-    case TAG_PVI_DATA: {
-        auto fields = protocol->getValueAsContainer(response);
-        bool found = false;
-        int status = 0;
-        for (auto& field : fields) {
-            if (field.tag == TAG_PVI_INDEX && protocol->getValueAsUInt16(&field) != g_ctx.batIndex)
-                status = -1;
-            if (field.tag == (g_ctx.leseTag | ResponseBit) && field.tag != TAG_PVI_DATA) {
-                found = true;
-                if (handleResponseValue(protocol, &field) < 0) status = -1;
-            }
-        }
-        protocol->destroyValueData(fields);
-        if (!found || status < 0) {
-            fprintf(stderr, "Wechselrichter oder angeforderter Messwert fehlt.\n");
-            return -1;
-        }
-        break;
-    }
     case TAG_BAT_DATA: {        // response for TAG_BAT_REQ_DATA
         std::vector<SRscpValue> batteryData = protocol->getValueAsContainer(response);
 
-        // A value from another battery must not be reported under the requested index.
-        for (const auto& item : batteryData) {
-            if (item.tag == TAG_BAT_INDEX &&
-                ((item.length != 1 && item.length != 2) ||
-                 protocol->getValueAsUInt16(&item) != g_ctx.batIndex)) {
-                protocol->destroyValueData(batteryData);
-                fprintf(stderr, "Unerwarteter Batteriemodul-Index.\n");
-                return -1;
-            }
+        if (!query::hasIndex(*protocol, batteryData, TAG_BAT_INDEX, g_ctx.batIndex)) {
+            protocol->destroyValueData(batteryData);
+            fprintf(stderr, "Batteriemodul-Index fehlt oder ist ungültig.\n");
+            return -1;
         }
-        // Calculate expected response tag from request tag (REQUEST 0x03xxxx -> RESPONSE 0x38xxxx)
-        uint32_t expectedResponseTag = 0;
-        if (g_ctx.batContainerQuery && !g_ctx.modulInfoDump) {
-            expectedResponseTag = g_ctx.leseTag | ResponseBit;  // Set bit 23 (ResponseBit) for RESPONSE
-        }
-
-        bool foundRequestedTag = false;
         bool receivedDCBData = false;
         bool receivedCount = false;
 
@@ -809,7 +600,7 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
 
             // Special handling for DCB_COUNT in module dump mode
             if (batteryData[i].tag == TAG_BAT_DCB_COUNT && g_ctx.modulInfoDump &&
-                g_ctx.isFirstModuleDumpRequest && batteryData[i].length == 1) {
+                g_ctx.isFirstModuleDumpRequest && batteryData[i].dataType == RSCP::eTypeUChar8) {
                 receivedCount = true;
                 uint8_t dcbCount = protocol->getValueAsUChar8(&batteryData[i]);
                 g_ctx.totalDCBs = dcbCount;
@@ -827,155 +618,29 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                 // Continue to print DCB_COUNT in output
             }
 
-            // In quiet mode (single tag query), only process the requested tag's value
-            if (g_ctx.quietMode && !g_ctx.modulInfoDump && batteryData[i].tag != expectedResponseTag) {
-                continue;
-            }
-
-            // Mark that we found the requested tag
-            if (batteryData[i].tag == expectedResponseTag && batteryData[i].dataType != RSCP::eTypeNone) {
-                foundRequestedTag = true;
-            }
-
-            if (g_ctx.jsonOutput && batteryData[i].tag != TAG_BAT_DCB_INFO) {
-                const auto& field = batteryData[i];
-                if (g_ctx.modulInfoDump)
-                    output.battery.add(tagName(field.tag), json::scalar(*protocol, field));
-                else if (field.tag == expectedResponseTag)
-                    output.result = json::scalar(*protocol, field);
-                continue;
-            }
-
-            // Print tag prefix - formatted for module dump, raw for single query
-            // Skip printing BAT_DCB_INFO tag itself (only print its contents)
-            if (!g_ctx.quietMode && batteryData[i].tag != TAG_BAT_DCB_INFO) {
-                if (g_ctx.modulInfoDump) {
-                    // Friendly label for module info dump
-                    const char* label = getTagDescription(batteryData[i].tag);
-                    if (label) {
-                        printf("%s\n", label);
-                    } else {
-                        printf("Tag 0x%08X:\n", batteryData[i].tag);
-                    }
+            auto& field = batteryData[i];
+            if (field.tag == TAG_BAT_DCB_INFO) {
+                receivedDCBData = printDCB(protocol, &field) || receivedDCBData;
+            } else if (g_ctx.jsonOutput) {
+                output.battery.add(json::moduleKey(field.tag), json::scalar(*protocol, field));
+            } else {
+                const char* label = tagFile.description(field.tag);
+                if (label) printf("%s\n", label);
+                else printf("Tag 0x%08X:\n", field.tag);
+                printf("  ");
+                if (field.dataType == RSCP::eTypeString) {
+                    printf("%s\n", protocol->getValueAsString(&field).c_str());
                 } else {
-                    printf("Tag 0x%08X: ", batteryData[i].tag);
+                    auto text = json::scalar(*protocol, field);
+                    char* end;
+                    double number = std::strtod(text.c_str(), &end);
+                    if (end != text.c_str() && !*end && std::fabs(number) < std::ldexp(1.0, 63))
+                        printFormattedValue(field.tag, text.c_str(), std::llround(number));
+                    else printf("%s\n", text.c_str());
                 }
-            }
-
-            // Process battery value based on datatype - uses printFormattedValue for interpretations
-            switch(batteryData[i].dataType) {
-                case RSCP::eTypeFloat32: {
-                    float value = protocol->getValueAsFloat32(&batteryData[i]);
-                    char buf[64];
-                    snprintf(buf, sizeof(buf), "%.2f", value);
-                    // Use std::llround for proper rounding (handles negative values)
-                    const char* interp = std::fabs(value) < std::ldexp(1.0, 63)
-                        ? interpretValue(batteryData[i].tag, std::llround(value)) : nullptr;
-                    if (g_ctx.quietMode) {
-                        printf("%s\n", buf);
-                    } else if (g_ctx.modulInfoDump && interp) {
-                        printf("  %s (%s)\n", buf, interp);
-                    } else if (g_ctx.modulInfoDump) {
-                        printf("  %s\n", buf);
-                    } else if (interp) {
-                        printf("%s (%s)\n", buf, interp);
-                    } else {
-                        printf("%s\n", buf);
-                    }
-                    break;
-                }
-                case RSCP::eTypeUChar8: {
-                    uint8_t value = protocol->getValueAsUChar8(&batteryData[i]);
-                    char buf[32];
-                    snprintf(buf, sizeof(buf), "%u", value);
-                    if (g_ctx.quietMode) {
-                        printf("%s\n", buf);
-                    } else if (g_ctx.modulInfoDump) {
-                        const char* interp = interpretValue(batteryData[i].tag, value);
-                        if (interp) {
-                            printf("  %s (%s)\n", buf, interp);
-                        } else {
-                            printf("  %s\n", buf);
-                        }
-                    } else {
-                        printFormattedValue(batteryData[i].tag, buf, value);
-                    }
-                    break;
-                }
-                case RSCP::eTypeInt32: {
-                    int32_t value = protocol->getValueAsInt32(&batteryData[i]);
-                    char buf[32];
-                    snprintf(buf, sizeof(buf), "%d", value);
-                    if (g_ctx.quietMode) {
-                        printf("%s\n", buf);
-                    } else if (g_ctx.modulInfoDump) {
-                        const char* interp = interpretValue(batteryData[i].tag, value);
-                        if (interp) {
-                            printf("  %s (%s)\n", buf, interp);
-                        } else {
-                            printf("  %s\n", buf);
-                        }
-                    } else {
-                        printFormattedValue(batteryData[i].tag, buf, value);
-                    }
-                    break;
-                }
-                case RSCP::eTypeUInt32: {
-                    uint32_t value = protocol->getValueAsUInt32(&batteryData[i]);
-                    char buf[32];
-                    snprintf(buf, sizeof(buf), "%u", value);
-                    if (g_ctx.quietMode) {
-                        printf("%s\n", buf);
-                    } else if (g_ctx.modulInfoDump) {
-                        const char* interp = interpretValue(batteryData[i].tag, value);
-                        if (interp) {
-                            printf("  %s (%s)\n", buf, interp);
-                        } else {
-                            printf("  %s\n", buf);
-                        }
-                    } else {
-                        printFormattedValue(batteryData[i].tag, buf, value);
-                    }
-                    break;
-                }
-                case RSCP::eTypeString: {
-                    std::string str = protocol->getValueAsString(&batteryData[i]);
-                    if (g_ctx.modulInfoDump) {
-                        printf("  %s\n", str.c_str());
-                    } else {
-                        printf("%s\n", str.c_str());
-                    }
-                    break;
-                }
-                case RSCP::eTypeContainer: {
-                    // Handle nested containers - especially TAG_BAT_DCB_INFO
-                    if (batteryData[i].tag == TAG_BAT_DCB_INFO && g_ctx.modulInfoDump) {
-                        receivedDCBData = printDCB(protocol, &batteryData[i]) || receivedDCBData;
-                    } else if (!g_ctx.quietMode) {
-                        auto elements = protocol->getValueAsContainer(&batteryData[i]);
-                        printf("(Container mit %zu Elementen)\n", elements.size());
-                        protocol->destroyValueData(elements);
-                    }
-                    break;
-                }
-                default:
-                    if (!g_ctx.quietMode) {
-                        printf("Unbekannter Datentyp %d\n", batteryData[i].dataType);
-                    }
-                    break;
-            }
-
-            // In quiet mode (single tag query), stop after printing the requested value
-            if (g_ctx.quietMode && !g_ctx.modulInfoDump && foundRequestedTag) {
-                break;
             }
         }
-
         protocol->destroyValueData(batteryData);
-        if (!g_ctx.modulInfoDump && g_ctx.batContainerQuery && !foundRequestedTag) {
-            fprintf(stderr, "Fehler: Angeforderter Tag 0x%08X fehlt\n", expectedResponseTag);
-            return -1;
-        }
         if (g_ctx.modulInfoDump && !receivedDCBData && !receivedCount) {
             fprintf(stderr, "DCB-Anzahl oder angeforderter Zellblock fehlt.\n");
             return -1;
@@ -1344,7 +1009,7 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                     printf("%.2f\n", protocol->getValueAsDouble64(response));
                     break;
                 case RSCP::eTypeBitfield:
-                    printf("0x%08X\n", protocol->getValueAsUInt32(response));
+                    printf("%s\n", json::bitfield(*response).c_str());
                     break;
                 case RSCP::eTypeString: {
                     std::string str = protocol->getValueAsString(response);
@@ -1438,7 +1103,10 @@ static int processReceiveBuffer(const uint8_t* bytes, int length, const Tags& ex
             protocol.destroyFrameData(frame);
             return RSCP::ERR_INVALID_INPUT;
         }
-        if (handleResponseValue(&protocol, &value) < 0) {
+        int result = g_ctx.werteAbfragen && tag != TAG_RSCP_AUTHENTICATION
+            ? query::unpack(protocol, value, g_ctx, handleResponseValue)
+            : handleResponseValue(&protocol, &value);
+        if (result < 0) {
             protocol.destroyFrameData(frame);
             return RSCP::ERR_INVALID_INPUT;
         }
@@ -1538,110 +1206,6 @@ static bool mainLoop() {
     }
 }
 
-uint32_t getTagByName(const char* name) {
-    // Zuerst in geladenen Tags suchen
-    if (!loadedTags.empty()) {
-        for (auto& catPair : loadedTags) {
-            for (const auto& tag : catPair.second) {
-                if (strcasecmp(name, tag.name.c_str()) == 0) {
-                    return tag.hex;
-                }
-            }
-        }
-    }
-
-    // Tag nicht gefunden
-    fprintf(stderr, "FEHLER: Tag '%s' nicht in der Tags-Datei gefunden!\n", name);
-    fprintf(stderr, "Bitte verwenden Sie './e3dcset -l 0' um verfügbare Tags anzuzeigen,\n");
-    fprintf(stderr, "oder nutzen Sie direkt den Hex-Wert (z.B. -r 0x01000001).\n\n");
-    exit(EXIT_FAILURE);
-}
-
-bool isRequestTag(uint32_t tag) {
-    // REQUEST Tags haben im zweiten Byte (Bits 16-23) einen Wert < 0x80
-    // RESPONSE Tags haben im zweiten Byte einen Wert >= 0x80
-    return !(tag & ResponseBit);
-}
-
-void printTagList(int category) {
-    // Validierung mit Enum statt Magic Numbers
-    if (category < CATEGORY_OVERVIEW || category >= CATEGORY_MAX) {
-        fprintf(stderr, "\nFehler: Ungültige Kategorie %d\n\n", category);
-        fprintf(stderr, "Verfügbare Kategorien:\n");
-        fprintf(stderr, "  %d - Übersicht aller Kategorien\n", CATEGORY_OVERVIEW);
-        for (int i = 0; i < NUM_CATEGORIES; i++) {
-            fprintf(stderr, "  %d - %s (%s)\n",
-                    categoryDescriptors[i].id,
-                    categoryDescriptors[i].shortName,
-                    categoryDescriptors[i].fullName);
-        }
-        fprintf(stderr, "\nBeispiel: ./e3dcset -l 0  (Übersicht)\n");
-        fprintf(stderr, "         ./e3dcset -l 1  (EMS Tags anzeigen)\n\n");
-        exit(EXIT_FAILURE);
-    }
-
-    if (category == CATEGORY_OVERVIEW) {
-        printf("\n=== Verfügbare RSCP Tag Kategorien ===\n\n");
-        for (int i = 0; i < NUM_CATEGORIES; i++) {
-            const CategoryDescriptor& desc = categoryDescriptors[i];
-            printf("  %d - %s (%s)", desc.id, desc.shortName, desc.fullName);
-            // Zeige Anzahl geladener Tags an, falls verfügbar
-            if (!loadedTags.empty() && loadedTags.find(desc.id) != loadedTags.end()) {
-                printf(" (%zu Tags geladen)", loadedTags[desc.id].size());
-            }
-            printf("\n");
-        }
-        printf("\n=== Verwendung ===\n");
-        printf("  ./e3dcset -l <kategorie>     # Tag-Liste anzeigen\n");
-        printf("  ./e3dcset -r <tag-name>      # Tag-Wert abfragen\n\n");
-        printf("=== Beispiele ===\n");
-        printf("  ./e3dcset -l %d               # EMS Tags anzeigen\n", CATEGORY_EMS);
-        printf("  ./e3dcset -l %d               # Battery Tags anzeigen\n", CATEGORY_BAT);
-        printf("  ./e3dcset -r EMS_POWER_PV    # PV-Leistung abfragen\n");
-        printf("  ./e3dcset -r BAT_REQ_RSOC    # Ladezustand abfragen\n");
-        printf("  ./e3dcset -r EMS_BAT_SOC -q  # Nur Wert ausgeben\n\n");
-        return;
-    }
-
-    // Find descriptor for this category
-    const char* categoryName = "Unknown";
-    for (int i = 0; i < NUM_CATEGORIES; i++) {
-        if (categoryDescriptors[i].id == category) {
-            categoryName = categoryDescriptors[i].fullName;
-            break;
-        }
-    }
-
-    printf("\n=== Kategorie %d: %s ===\n\n", category, categoryName);
-
-    printf("%-30s %-12s %s\n", "Tag-Name", "Hex-Wert", "Beschreibung");
-    printf("%-30s %-12s %s\n", "------------------------------", "------------", "---------------------------------------------");
-
-    // Tags aus geladener Datei verwenden
-    if (!loadedTags.empty() && loadedTags.find(category) != loadedTags.end()) {
-        for (const auto& tag : loadedTags[category]) {
-            printf("%-30s 0x%08X   %s\n", tag.name.c_str(), tag.hex, tag.description.c_str());
-        }
-    } else {
-        fprintf(stderr, "\nFEHLER: Keine Tags für Kategorie %d gefunden!\n", category);
-        fprintf(stderr, "Bitte überprüfen Sie die Tag-Datei.\n\n");
-        exit(EXIT_FAILURE);
-    }
-
-    printf("\n=== Beispiele ===\n");
-    if (category == CATEGORY_EMS) {
-        printf("  ./e3dcset -r EMS_POWER_PV       # PV-Leistung abfragen\n");
-        printf("  ./e3dcset -r EMS_BAT_SOC -q     # Batterie-SOC (nur Wert)\n");
-    } else if (category == CATEGORY_BAT) {
-        printf("  ./e3dcset -r BAT_REQ_RSOC       # Ladezustand abfragen\n");
-        printf("  ./e3dcset -r BAT_RSOC -q        # RSOC (nur Wert)\n");
-    } else {
-        printf("  ./e3dcset -r <tag-name>         # Tag-Wert abfragen\n");
-        printf("  ./e3dcset -r <tag-name> -q      # Nur Wert ausgeben\n");
-    }
-    printf("  ./e3dcset -r 0x%08X       # Mit Hex-Wert\n\n", category == CATEGORY_EMS ? TAG_EMS_REQ_BAT_SOC : TAG_BAT_REQ_DATA);
-}
-
 void connectToServer(void){
 
     DEBUG("Connecting to server %s:%u\n", e3dc_config.server_ip, e3dc_config.server_port);
@@ -1683,27 +1247,27 @@ int main(int argc, char *argv[])
 {
 
     parseArguments(argc, argv, g_ctx);
-    // Lade Tag-Definitionen aus Datei VOR dem -l Check
-    loadTagsFile(g_ctx.tagfilePath);
+    // A module dump in JSON has a fixed schema. Never derive field names from labels.
+    if (g_ctx.checkTags || g_ctx.listTags || g_ctx.werteAbfragen ||
+        (g_ctx.modulInfoDump ? !g_ctx.jsonOutput : g_ctx.explicitTags)) {
+        if (!tagFile.load(g_ctx.tagfilePath, g_ctx.checkTags)) return EXIT_FAILURE;
+    }
+    if (g_ctx.checkTags) return EXIT_SUCCESS;
 
     // Handle -l option early (no device connection needed)
     if (g_ctx.listTags) {
         if (g_ctx.werteAbfragen || g_ctx.modulInfoDump || g_ctx.leistungAendern || g_ctx.setEPReserve ||
             g_ctx.manuelleSpeicherladung || g_ctx.historieAbfrage || g_ctx.rawOutput || g_ctx.quietMode ||
             g_ctx.historieDatum || g_ctx.systemInfo || g_ctx.watch || g_ctx.jsonOutput) invalid("-l kann nicht mit anderen Befehlen kombiniert werden");
-        printTagList(g_ctx.listCategory);
+        tagFile.list(g_ctx.listCategory);
         return 0;
     }
 
     // Konvertiere Tag-Namen zu Hex-Wert (nach loadTagsFile)
     if (g_ctx.werteAbfragen && g_ctx.tagName != NULL) {
-        g_ctx.leseTag = getTagByName(g_ctx.tagName);
+        g_ctx.leseTag = tagFile.resolve(g_ctx.tagName);
     }
-    if (g_ctx.werteAbfragen && !isRequestTag(g_ctx.leseTag))
-        invalid("Nur REQUEST-Tags können abgefragt werden");
-    if (g_ctx.indexSpecified && (g_ctx.leseTag & 0xFFFF0000u) != 0x03000000u &&
-        (g_ctx.leseTag & 0xFFFF0000u) != 0x02000000u)
-        invalid("-i oder -b erfordert einen BAT- oder PVI-Messwert");
+    if (g_ctx.werteAbfragen) query::validate(g_ctx);
 
     // Lese Konfigurationsdatei
     readConfig(g_ctx, e3dc_config, debug);

@@ -42,7 +42,7 @@ class Offline(unittest.TestCase):
                      "-w -a", "--watch -E 0", "-r EMS_POWER_PV -w --interval 0",
                      "-r BAT_REQ_ASOC -i 0 -b 1", "-H day --raw --raw-local", "-r EMS_POWER_PV --raw", "-H day -D 2025-02-29",
                      "-H day -D 2024-01-01abc", "-H year -D 2025-13-01",
-                     "-H day -r EMS_BAT_SOC", "-q -c 2000", "-c 3001", "-l 10"):
+                     "-H day -r EMS_BAT_SOC", "-q -c 2000", "-c 3001", "-l 11"):
             with self.subTest(args=args):
                 self.assertNotIn("CONNECT", self.cli(args, expected=1).stderr)
 
@@ -111,6 +111,155 @@ class Offline(unittest.TestCase):
             "[SYS]\nSYS_REQ_IS_SYSTEM_REBOOTING = 0x0C000002 # Status\n").stdout)
         self.assertIn("BAT_REQ_RSOC", self.cli("-l 2").stdout)
         self.assertIn("--raw", self.cli("", expected=1).stderr)
+
+    def test_check_tags(self):
+        result = self.cli("--check-tags", config="")
+        self.assertIn("239 Tags, 10 Kategorien", result.stdout)
+        self.assertNotIn("CONNECT", result.stderr)
+        self.assertIn("EP_REQ_IS_ISLAND_GRID", self.cli("-l 10").stdout)
+        aliases = "[EMS]\r\nONE = 0x01000008\r\nTWO = 0x01000008 # custom\r\n"
+        self.assertEqual(self.cli("-r two -q", tags=aliases).stdout, "37\n")
+        self.cli("--check-tags -t e3dcset.tags", tags=aliases, config="")
+        for bad in ["missing", "X = 0x1234", "X = 0x00000000", "X = 0x0100000Z",
+                    "X = 0x01000001abc", "ONE = 0x01000000", "two = 0x01000008", "[OTHER]",
+                    "1x = 0x01000001", "X = 0x0100\x000001"]:
+            result = self.cli("--check-tags", expected=1, tags=aliases + bad)
+            self.assertIn("e3dcset.tags:4:", result.stderr)
+            self.assertNotIn("CONNECT", result.stderr)
+        for text in ["", "X = 0x12345678", aliases + "[INTERPRETATIONS]\n0x01000008:bad = X",
+                     aliases + "[INTERPRETATIONS]\n0x01000008:1 = a\n0x01000008:1 = b"]:
+            self.cli("--check-tags", expected=1, tags=text)
+        legacy = aliases + "[INTERPRETATIONS]\nEP_REQ_EP_RESERVE:0x1B000009:Status\n"
+        self.cli("--check-tags", expected=1, tags=legacy)
+        self.assertEqual(self.cli("-r one -q", tags=legacy).stdout, "37\n")
+        self.assertNotIn("CONNECT", self.cli("-r one", expected=1, tags=aliases+"bad").stderr)
+
+    def test_request_constraints(self):
+        for args in ["--check-tags -l", "--check-tags -c 10", "--channel 0", "-r PVI_AC_POWER",
+                     "-r PVI_DC_CURRENT --channel 256", "-r BAT_REQ_DCB_ALL_CELL_VOLTAGES",
+                     "-r EMS_POWER_PV --channel 0", "-r WB_ENERGY_ALL -i 256", "-r BAT_INDEX",
+                     "-r PVI_DATA", "-r EP_PARAM_INDEX", "-r DB_REQ_HISTORY_DATA_DAY",
+                     "-r EP_REQ_SET_EP_RESERVE", "-r EMS_START_MANUAL_CHARGE", "-r 0x0C000001",
+                     "-r 0x0B000002", "-r BAT_REQ_DCB_INFO", "-r 0x0100008F"]:
+            with self.subTest(args=args):
+                self.assertNotIn("CONNECT", self.cli(args, expected=1).stderr)
+
+    def test_tag_addresses(self):
+        entries = dict(re.findall(r"^(\w+) = (0x\w+)", TAGS.read_text(), re.M))
+        for name, addr in dict(EMS_EMERGENCY_POWER_STATUS=0x01000073, EMS_GET_SYS_SPECS=0x01000097,
+                PVI_FREQUENCY_UNDER_OVER=0x02000080, PVI_SYSTEM_MODE=0x02000085, PVI_POWER_MODE=0x02000087,
+                PVI_TEMPERATURE=0x02000100, PVI_SERIAL_NUMBER=0x020ABC01, PVI_VERSION=0x020ABC02,
+                PVI_AC_MAX_PHASE_COUNT=0x020AC000).items():
+            self.assertEqual(int(entries[name], 16), addr)
+        self.assertIn("Wechsel in den Inselbetrieb", self.cli("-r EMS_EMERGENCY_POWER_STATUS", "emergency").stdout)
+        for name, mode, value in [("EMS_GET_SYS_SPECS", "specs", 4200), ("EP_REQ_EP_RESERVE", "reserve", 20)]:
+            data = json.loads(self.cli("-r "+name+" -j", mode).stdout)
+            self.assertEqual(data["value"][0]["value"], value)
+            self.assertNotIn("gesetzt", self.cli("-r "+name, mode).stdout)
+
+    def test_catalog_frames(self):
+        # The capture socket always returns an error after checking the synthetic login.
+        # Derive the expected envelope independently from the shipped file.
+        frames = excluded = 0
+        for line in TAGS.read_text().splitlines():
+            match = re.match(r"^(\w+) = (0x\w+)", line)
+            if not match:
+                continue
+            name, address = match.groups()
+            tag = int(address, 16)
+            group = name.split("_")[0]
+            args = "-r " + name
+            expected = [(tag, 0, 0)]
+            if (tag & 0x00800000 or group == "DB" or name.startswith("EP_PARAM_") or
+                    name in {"EP_REQ_SET_EP_RESERVE", "EMS_START_MANUAL_CHARGE", "BAT_REQ_DCB_INFO",
+                             "BAT_INDEX", "BAT_REQ_DATA", "PM_DATA", "WB_DATA", "DCDC_DATA", "PVI_DATA"}):
+                result = self.cli(args, "capture", 1)
+                self.assertNotIn("CONNECT", result.stderr, name)
+                excluded += 1
+                continue
+            if group in {"BAT", "PVI", "PM", "DCDC", "WB"}:
+                args += " -b 7"
+                device = (tag & 0xff000000) | 0x040000
+                expected = [(device, 14, 0), (device + 1, 3 if group == "WB" else 5, 7), (tag, 0, 0)]
+                if "--channel" in line:
+                    args += " --channel 3"
+                    expected[-1] = (tag, 3 if group == "PVI" else 5, 3)
+            result = self.cli(args, "capture", 1)
+            fields = re.findall(r"REQUEST (\w+) (\d+) (\d+)", result.stderr)
+            actual = [(int(t, 16), int(kind), int(value)) for t, kind, value in fields]
+            self.assertEqual(actual, expected, name)
+            frames += 1
+        self.assertEqual((frames, excluded), (153, 86))
+
+    def test_device_queries(self):
+        for name, mode in [("PM_POWER_L1", "meter"), ("WB_PM_ENERGY_L1", "wallbox"), ("DCDC_I_BAT", "dcdc")]:
+            result = self.cli("-r "+name+" -b 2 -j", mode)
+            self.assertEqual(json.loads(result.stdout)["value"], 42)
+        for name, mode in [("PVI_DC_VOLTAGE", "pvi-dc"), ("PVI_AC_POWER", "pvi-ac"), ("PVI_TEMPERATURE", "pvi-temp")]:
+            result = self.cli("-r "+name+" -b 2 --channel 1 -j", mode)
+            self.assertEqual(json.loads(result.stdout)["value"], 312.5)
+        for mode in ["pvi-wrong", "pvi-empty", "pvi-no-device", "pvi-no-channel", "pvi-duplicate"]:
+            self.assertFalse(self.cli("-r PVI_DC_VOLTAGE -b 2 --channel 1 -j", mode, 1).stdout)
+
+    def test_cell_lists(self):
+        for name, mode, expected in [("VOLTAGES", "cells-ok", [3.25, 3.28]),
+                                     ("TEMPERATURES", "cells-temp", [18.5, 19.0])]:
+            result = self.cli("-r BAT_REQ_DCB_ALL_CELL_"+name+" --channel 3 -j", mode)
+            self.assertEqual([x["value"] for x in json.loads(result.stdout)], expected)
+        for mode in ["cells-indexed", "cells-nested"]:
+            result = self.cli("-r BAT_REQ_DCB_ALL_CELL_VOLTAGES --channel 3 -j", mode)
+            self.assertEqual([x["value"] for x in json.loads(result.stdout)], [3.25, 3.28])
+        for mode in ["cells-wrong", "cells-empty", "cells-error", "cells-other-block"]:
+            self.assertFalse(self.cli("-r BAT_REQ_DCB_ALL_CELL_VOLTAGES --channel 3 -j", mode, 1).stdout)
+
+    def test_response_types(self):
+        for mode, value in [("wide-bits", "0x0504030201"), ("short-bits", "0x00000001")]:
+            self.assertEqual(json.loads(self.cli("-r EMS_STATUS -j", mode).stdout)["value"], value)
+            self.assertEqual(self.cli("-r EMS_STATUS -q", mode).stdout.strip(), value)
+        result = self.cli("-r EMS_STATUS -j", "short-error", 1)
+        self.assertFalse(result.stdout)
+        self.assertIn("Fehlercode", result.stderr)
+        self.cli("-m 1 -j", "byte-index")
+        for mode in ["bad-type-index", "two-indices", "no-index"]:
+            self.assertFalse(self.cli("-m 0 -j", mode, 1).stdout)
+
+    def test_dynamic_tag_names(self):
+        tags = "[EMS]\nLOCAL_SAMPLE = 0x01007E57 # Offline sample\n"
+        unknown = self.cli("-r LOCAL_SAMPLE", expected=1, tags="[EMS]\n")
+        self.assertNotIn("CONNECT", unknown.stderr)
+        self.assertIn("LOCAL_SAMPLE", self.cli("-l 1", tags=tags).stdout)
+        result = self.cli("-r local_sample -j", "custom-ems", tags=tags)
+        data = json.loads(result.stdout)
+        self.assertEqual((data["value"], data["description"]), (234, "Offline sample"))
+        # Reassign the same name without changing the executable.
+        remapped = tags.replace("0x01007E57", "0x01000008")
+        self.assertEqual(self.cli("-r LOCAL_SAMPLE -q", tags=remapped).stdout, "37\n")
+
+    def test_battery_name_and_module_scope(self):
+        extra = "[BAT]\nLOCAL_BAT_SAMPLE = 0x03007E57 # Offline sample\n"
+        tags = TAGS.read_text() + "\n" + extra
+        result = self.cli("-r LOCAL_BAT_SAMPLE -b 2 -j", "custom-bat", tags=tags)
+        self.assertEqual(json.loads(result.stdout), 57)
+        original = self.cli("-m 0 -j", "module-fields")
+        extended = self.cli("-m 0 -j", "module-fields", tags=tags)
+
+        def fields(proc):
+            return re.findall(r"^FIELD (\w+)$", proc.stderr, re.M)
+
+        self.assertIn("0300000D", fields(original))  # BAT_REQ_DCB_COUNT
+        self.assertNotIn("03007E57", fields(extended))
+        self.assertEqual(fields(original), fields(extended))
+        self.assertEqual(json.loads(original.stdout), json.loads(extended.stdout))
+
+        # Module JSON is stable across file changes.
+        renamed = tags.replace("BAT_REQ_DCB_COUNT =", "LOCAL_COUNT =")
+        result = self.cli("-m 0 -j", "module-fields", tags=renamed)
+        self.assertEqual(fields(result), fields(original))
+        self.assertEqual(json.loads(result.stdout), json.loads(original.stdout))
+        self.assertEqual(self.cli("-m 0 -j", "module-fields", tags="").stdout, original.stdout)
+
+        broken = self.cli("-m 0 -j -t e3dcset.tags", "module-fields", tags="[BAT]\\nbroken")
+        self.assertEqual(broken.stdout, original.stdout)
 
     def test_read(self):
         for mode, output in [("normal","420\n"), ("fragment","420\n"), ("two","420\n421\n")]:
@@ -223,6 +372,9 @@ class Offline(unittest.TestCase):
         args = "-H day -D 2026-12-16 "
         unix = self.cli(args + "--raw", "boundary").stdout
         self.assertEqual(unix, self.cli(args + "--raw-unix", "boundary").stdout)
+        for option in ("--raw", "--raw-unix", "--raw-local"):
+            self.assertEqual(self.cli(args + option, "history").stdout,
+                             self.cli("-H day " + option + " -D 2026-12-16", "history").stdout)
         self.assertIn("2026-12-16 00:00,", self.cli(args + "--raw-local", "history").stdout)
 
     def test_console_json(self):

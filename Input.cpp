@@ -62,9 +62,9 @@ static void prepareHistory(CommandContext& ctx) {
     FILE* out = help ? stdout : stderr;
     fprintf(out, "\n   Usage: e3dcset [-c LadeLeistung] [-d EntladeLeistung] [-e LadungsMenge] [-p Pfad zur Konfigurationsdatei] [-t Pfad zur Tags-Datei]\n");
     fprintf(out, "          e3dcset [-d EntladeLeistung | -a] [-E Reserve]\n");
-    fprintf(out, "          e3dcset -r TAG_NAME [-b Modul-Index] [-q | -j] [-p Pfad zur Konfigurationsdatei] [-t Pfad zur Tags-Datei]\n");
+    fprintf(out, "          e3dcset -r TAG_NAME [-b Geräteindex] [--channel N] [-q | -j] [-p Pfad zur Konfigurationsdatei] [-t Pfad zur Tags-Datei]\n");
     fprintf(out, "          e3dcset -m <Modul-Index> [-p Pfad zur Konfigurationsdatei]\n");
-    fprintf(out, "          e3dcset -l [kategorie]\n");
+    fprintf(out, "          e3dcset -l [kategorie] | --check-tags [-t Datei]\n");
     fprintf(out, "          e3dcset -H <typ> [-D datum] [-j | --raw | --raw-local] [-p Pfad zur Konfigurationsdatei]\n\n");
     fprintf(out, "   Optionen:\n");
     fprintf(out, "     -h, --help  Diese Hilfe anzeigen\n");
@@ -74,14 +74,16 @@ static void prepareHistory(CommandContext& ctx) {
     fprintf(out, "     -E  Notstromreserve in Wh setzen (Workaround fuer Netzladung)\n");
     fprintf(out, "     -a  Automatik-Modus aktivieren\n");
     fprintf(out, "     -r  Wert abfragen (Tag-Name, Named Tag oder Hex-Wert)\n");
-    fprintf(out, "     -i, -b  Batterie- oder Wechselrichter-Index (0 = erstes Modul, Standard: 0)\n");
+    fprintf(out, "     -i, -b  Geräteindex (0 = erstes Modul, Standard: 0)\n");
     fprintf(out, "     -m  Alle Werte eines Batterie-Moduls anzeigen (Modul-Info-Dump)\n");
     fprintf(out, "     -q  Quiet Mode - nur Wert ausgeben (für Scripting)\n");
-    fprintf(out, "     -l  RSCP Tag-Liste anzeigen (0 oder ohne Argument: Übersicht, 1-9 = Kategorie)\n");
+    fprintf(out, "     -l  RSCP Tag-Liste anzeigen (0 oder ohne Argument: Übersicht, 1-10 = Kategorie)\n");
     fprintf(out, "     -p  Pfad zur Konfigurationsdatei (Standard: e3dcset.config)\n");
     fprintf(out, "     -t  Pfad zur Tags-Datei (Standard: e3dcset.tags)\n");
     fprintf(out, "     -H  Historische Daten abfragen (day/week/month/year)\n");
     fprintf(out, "     -j  JSON für -H, -r, -m oder --info\n");
+    fprintf(out, "     --check-tags  Tag-Datei offline prüfen (optional -t Datei)\n");
+    fprintf(out, "     --channel N   Kanal ab 0 (String, Phase, Temperaturfühler oder Zellblock)\n");
     fprintf(out, "     --info  Seriennummer, Produktionsdatum und Softwareversion\n");
     fprintf(out, "     -w, --watch  Messwert wiederholt lesen (nur mit -r)\n");
     fprintf(out, "     --interval N  Wartezeit in Sekunden bei --watch (Standard 5, mindestens 1)\n");
@@ -250,6 +252,8 @@ void parseArguments(int argc, char** argv, CommandContext& ctx) {
     if (argc == 1) usage();
 
     static const option longOptions[] = {
+        {"check-tags", no_argument, nullptr, 1005},
+        {"channel", required_argument, nullptr, 1006},
         {"raw", no_argument, nullptr, 1000},
         {"raw-unix", no_argument, nullptr, 1001},
         {"raw-local", no_argument, nullptr, 1002},
@@ -264,6 +268,13 @@ void parseArguments(int argc, char** argv, CommandContext& ctx) {
     while ((opt = getopt_long(argc, argv, "c:d:e:E:ap:r:i:b:m:qljwht:H:D:", longOptions, nullptr)) != -1) {
         if (!seen.insert(opt).second) invalid("Option mehrfach angegeben");
         switch (opt) {
+        case 1005:
+                ctx.checkTags = true;
+                break;
+        case 1006:
+                ctx.channelSpecified = true;
+                ctx.channel = number(optarg, UINT16_MAX);
+                break;
         case 1000:
         case 1001:
         case 1002:
@@ -312,6 +323,7 @@ void parseArguments(int argc, char** argv, CommandContext& ctx) {
                 ctx.configPath = optarg;
                 break;
         case 't':
+                ctx.explicitTags = true;
                 ctx.tagfilePath = optarg;
                 break;
         case 'H':
@@ -366,6 +378,8 @@ void parseArguments(int argc, char** argv, CommandContext& ctx) {
         }
     }
 
+    if (ctx.checkTags && seen.size() != 1 + seen.count('t')) invalid("--check-tags erlaubt nur -t");
+    if (ctx.channelSpecified && !ctx.werteAbfragen) invalid("--channel erfordert -r");
     if (seen.count(1004) && !ctx.watch) invalid("--interval erfordert --watch");
     if (ctx.indexSpecified && !ctx.werteAbfragen) invalid("-i oder -b erfordert -r");
     if (optind < argc){

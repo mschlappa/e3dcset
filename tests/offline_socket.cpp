@@ -91,14 +91,144 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.appendValue(&root, TAG_EMS_POWER_GRID, int32_t(420));
     } else if (mode == "device-error") {
         protocol.appendErrorValue(&root, TAG_EMS_POWER_PV, RSCP_ERR_NOT_AVAILABLE);
-    } else if (tag == TAG_BAT_REQ_DATA) {
+    } else if (mode == "short-error" || mode == "short-bits" || mode == "wide-bits") {
+        const uint8_t bytes[] = {1, 2, 3, 4, 5};
+        protocol.appendValue(&root, tag | 0x00800000u, bytes, mode == "wide-bits" ? 5 : 1,
+                             mode == "short-error" ? RSCP::eTypeError : RSCP::eTypeBitfield);
+    } else if (mode == "capture") {
+        // For offline catalog audits, inspect the request without assuming a device reply.
+        assert(request.data.size() == 1);
+        auto dump = [](const SRscpValue& v) {
+            unsigned n = v.dataType == RSCP::eTypeUChar8 || v.dataType == RSCP::eTypeUInt16
+                ? protocol.getValueAsUInt16(&v) : 0;
+            fprintf(stderr, "REQUEST %08X %u %u\n", v.tag, unsigned(v.dataType), n);
+        };
+        dump(request.data.front());
+        if (request.data.front().dataType == RSCP::eTypeContainer) {
+            auto fields = protocol.getValueAsContainer(&request.data.front());
+            for (const auto& field : fields) dump(field);
+            protocol.destroyValueData(fields);
+        }
+        protocol.appendErrorValue(&root, tag | 0x00800000u, RSCP_ERR_NOT_AVAILABLE);
+    } else if (mode == "specs") {
+        assert(tag == 0x01000097u);
+        protocol.createContainerValue(&child, 0x01800098u);
+        protocol.appendValue(&child, TAG_EMS_SYS_SPEC_VALUE_INT, int32_t(4200));
+        protocol.appendValue(&root, child);
+    } else if (mode == "reserve") {
+        assert(tag == TAG_EP_REQ_EP_RESERVE && request.data.front().dataType == RSCP::eTypeNone);
+        protocol.createContainerValue(&child, TAG_EP_EP_RESERVE);
+        protocol.appendValue(&child, TAG_EP_PARAM_EP_RESERVE, 20.0f);
+        protocol.appendValue(&root, child);
+    } else if (mode == "emergency") {
+        assert(tag == 0x01000073u);
+        protocol.appendValue(&root, 0x01800073u, uint8_t(4));
+    } else if (mode.find("pvi-") == 0) {
+        assert(tag == TAG_PVI_REQ_DATA);
+        auto fields = protocol.getValueAsContainer(&request.data.front());
+        assert(fields.size() == 2 && fields[0].tag == TAG_PVI_INDEX);
+        assert(fields[0].dataType == RSCP::eTypeUInt16 && protocol.getValueAsUInt16(&fields[0]) == 2);
+        uint32_t id = mode == "pvi-ac" ? 0x020AC001u : mode == "pvi-temp" ? 0x02000100u : 0x020DC002u;
+        assert(fields[1].tag == id && fields[1].dataType == RSCP::eTypeUChar8);
+        assert(protocol.getValueAsUChar8(&fields[1]) == 1);
+        protocol.destroyValueData(fields);
+        protocol.createContainerValue(&child, TAG_PVI_DATA);
+        if (mode != "pvi-no-device") protocol.appendValue(&child, TAG_PVI_INDEX, uint16_t(2));
+        SRscpValue item = {};
+        protocol.createContainerValue(&item, id | 0x00800000u);
+        if (mode != "pvi-no-channel")
+            protocol.appendValue(&item, TAG_PVI_INDEX, uint8_t(mode == "pvi-wrong" ? 2 : 1));
+        if (mode != "pvi-empty") protocol.appendValue(&item, TAG_PVI_VALUE, 312.5f);
+        if (mode == "pvi-duplicate") protocol.appendValue(&item, TAG_PVI_VALUE, 314.5f);
+        protocol.appendValue(&child, item);
+        protocol.destroyValueData(item);
+        protocol.appendValue(&root, child);
+    } else if (mode.find("cells-") == 0) {
+        assert(tag == TAG_BAT_REQ_DATA);
+        auto fields = protocol.getValueAsContainer(&request.data.front());
+        bool temp = mode == "cells-temp";
+        uint32_t id = temp ? 0x03000018u : 0x0300001au;
+        assert(fields.size() == 2 && fields[0].tag == TAG_BAT_INDEX);
+        assert(fields[1].tag == id && fields[1].dataType == RSCP::eTypeUInt16);
+        assert(protocol.getValueAsUInt16(&fields[1]) == 3);
+        protocol.destroyValueData(fields);
         protocol.createContainerValue(&child, TAG_BAT_DATA);
-        protocol.appendValue(&child, TAG_BAT_INDEX, uint16_t(mode == "battery" ? 1 : 0));
+        protocol.appendValue(&child, TAG_BAT_INDEX, uint16_t(0));
+        SRscpValue list = {};
+        protocol.createContainerValue(&list, id | 0x00800000u);
+        uint32_t key = temp ? TAG_BAT_DCB_CELL_TEMPERATURE : TAG_BAT_DCB_CELL_VOLTAGE;
+        if (mode != "cells-empty") {
+            protocol.appendValue(&list, key, temp ? 18.5f : 3.25f);
+            if (mode == "cells-error") protocol.appendErrorValue(&list, key, RSCP_ERR_NOT_AVAILABLE);
+            else protocol.appendValue(&list, mode == "cells-wrong" ? TAG_BAT_RSOC : key, temp ? 19.0f : 3.28f);
+        }
+        if (mode == "cells-nested" || mode == "cells-other-block") {
+            SRscpValue wrapper = {};
+            protocol.createContainerValue(&wrapper, list.tag);
+            protocol.appendValue(&wrapper, TAG_BAT_DCB_INDEX, int32_t(mode == "cells-nested" ? 3 : 1));
+            list.tag = TAG_BAT_DATA;
+            protocol.appendValue(&wrapper, list);
+            protocol.appendValue(&child, wrapper);
+            protocol.destroyValueData(wrapper);
+        } else {
+            if (mode == "cells-indexed") protocol.appendValue(&list, TAG_BAT_INDEX, uint16_t(3));
+            protocol.appendValue(&child, list);
+        }
+        protocol.destroyValueData(list);
+        protocol.appendValue(&root, child);
+    } else if (mode == "meter" || mode == "wallbox" || mode == "dcdc") {
+        bool wb = mode == "wallbox";
+        assert(tag == uint32_t(wb ? TAG_WB_REQ_DATA : mode == "meter" ? TAG_PM_REQ_DATA : TAG_DCDC_REQ_DATA));
+        auto fields = protocol.getValueAsContainer(&request.data.front());
+        assert(fields.size() == 2 && fields[0].tag == tag + 1);
+        assert(fields[0].dataType == (wb ? RSCP::eTypeUChar8 : RSCP::eTypeUInt16));
+        assert(protocol.getValueAsUInt16(&fields[0]) == 2);
+        assert(fields[1].tag == uint32_t(wb ? TAG_WB_REQ_PM_ENERGY_L1 :
+                                    mode == "meter" ? TAG_PM_REQ_POWER_L1 : TAG_DCDC_REQ_I_BAT));
+        assert(fields[1].dataType == RSCP::eTypeNone);
+        protocol.createContainerValue(&child, tag | 0x00800000u);
+        protocol.appendValue(&child, fields[0]);
+        protocol.appendValue(&child, fields[1].tag | 0x00800000u, 42.0);
+        protocol.destroyValueData(fields);
+        protocol.appendValue(&root, child);
+    } else if (mode == "custom-ems") {
+        // Synthetic ID defined only in the temporary tag file and this simulator.
+        assert(request.data.size() == 1 && tag == 0x01007E57u);
+        assert(request.data.front().dataType == RSCP::eTypeNone);
+        protocol.appendValue(&root, 0x01807E57u, int32_t(234));
+    } else if (mode == "custom-bat") {
+        assert(request.data.size() == 1 && tag == TAG_BAT_REQ_DATA);
+        auto fields = protocol.getValueAsContainer(&request.data.front());
+        assert(fields.size() == 2 && fields[0].tag == TAG_BAT_INDEX);
+        assert(protocol.getValueAsUInt16(&fields[0]) == 2);
+        assert(fields[1].tag == 0x03007E57u && fields[1].dataType == RSCP::eTypeNone);
+        protocol.destroyValueData(fields);
+        protocol.createContainerValue(&child, TAG_BAT_DATA);
+        protocol.appendValue(&child, TAG_BAT_INDEX, uint16_t(2));
+        protocol.appendValue(&child, 0x03807E57u, int32_t(57));
+        protocol.appendValue(&root, child);
+    } else if (tag == TAG_BAT_REQ_DATA) {
+        if (mode == "module-fields") {
+            auto fields = protocol.getValueAsContainer(&request.data.front());
+            for (const auto& field : fields) fprintf(stderr, "FIELD %08X\n", field.tag);
+            protocol.destroyValueData(fields);
+        }
+        protocol.createContainerValue(&child, TAG_BAT_DATA);
+        if (mode == "byte-index") protocol.appendValue(&child, TAG_BAT_INDEX, uint8_t(1));
+        else if (mode == "bad-type-index") protocol.appendValue(&child, TAG_BAT_INDEX, false);
+        else if (mode != "no-index")
+            protocol.appendValue(&child, TAG_BAT_INDEX, uint16_t(mode == "battery" ? 1 : 0));
+        if (mode == "two-indices") protocol.appendValue(&child, TAG_BAT_INDEX, uint16_t(0));
         if (mode == "battery" || mode == "wrong-battery") {
             protocol.appendValue(&child, TAG_BAT_REQ_ASOC | 0x00800000u, 95.0f);
         } else if (mode == "missing") {
             protocol.appendValue(&child, TAG_BAT_RSOC, 95.0f);
         } else if (calls == 2) {
+            if (mode == "ui-demo") {
+                protocol.appendValue(&child, TAG_BAT_RSOC, 64.5f);
+                protocol.appendValue(&child, TAG_BAT_REQ_ASOC | 0x00800000u, 96.5f);
+                protocol.appendValue(&child, TAG_BAT_CHARGE_CYCLES, uint32_t(234));
+            }
             protocol.appendValue(&child, TAG_BAT_DCB_COUNT, uint8_t(mode == "zero" ? 0 : 2));
         } else if (mode == "dcb-error") {
             protocol.appendErrorValue(&child, TAG_BAT_DCB_INFO, RSCP_ERR_NOT_AVAILABLE);
@@ -109,6 +239,10 @@ int SocketSendData(int, const unsigned char *data, int length) {
                 protocol.appendValue(&info, TAG_BAT_DCB_INDEX, int32_t(calls - 3 + (mode == "index32" ? 0 : 256)));
             else
                 protocol.appendValue(&info, TAG_BAT_DCB_INDEX, uint8_t(mode == "wrong-index" ? 8 : calls - 3));
+            if (mode == "ui-demo") {
+                protocol.appendValue(&info, TAG_BAT_DCB_SOH, 95.5f);
+                protocol.appendValue(&info, TAG_BAT_DCB_CYCLE_COUNT, uint32_t(230));
+            }
             if (mode == "nested-error")
                 protocol.appendErrorValue(&info, TAG_BAT_DCB_CHARGE_LOW_TEMPERATURE, RSCP_ERR_NOT_AVAILABLE);
             else

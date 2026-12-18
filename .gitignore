@@ -1,17 +1,30 @@
 # Build artifacts
 e3dcset
-src/*.o
-src/*.d
+*.o
+*.a
+*.so
+*.dylib
 
-# Test binaries
-tests/test_config
-tests/test_safe_string
-tests/test_validation
-tests/run_tests
-
-# IDE / Editor
+# IDE & Editor files
 .vscode/
+.idea/
 *.swp
 *.swo
 *~
 .DS_Store
+
+# Replit project metadata
+.replit
+replit.md
+
+/.build/
+*.dSYM/
+
+# Private installation settings and local environment files
+e3dcset.config
+e3dcset.config.*
+!e3dcset.config.example
+*.local.config
+.env
+.env.*
+*.bak

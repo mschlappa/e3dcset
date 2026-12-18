@@ -1,0 +1,127 @@
+# e3dcset auf der Kommandozeile
+
+[Übersicht](../README.md) · [EnergyLink](ENERGYLINK.md) · [Umstieg](MIGRATION.md)
+
+Ein Aufruf hat genau eine Aufgabe. Wer einen Wert liest, kann im selben Aufruf keine Einstellung ändern. Doppelte Optionen, unzulässige Kombinationen und ungültige Zahlen führen vor dem Verbindungsaufbau zu einem Fehler.
+
+## Hilfe und Dateien
+
+| Option | Wirkung |
+|---|---|
+| `-h`, `--help` | Hilfe ausgeben und beenden |
+| `-p DATEI` | Konfiguration wählen. Standard ist `e3dcset.config` |
+| `-t DATEI` | Tag-Definitionen wählen. Standard ist `e3dcset.tags` |
+| `-l [NUMMER]` | Tags lokal auflisten. Ohne Nummer oder mit `0` erscheint die Übersicht |
+
+Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. `-l` funktioniert ohne Geräteverbindung und ohne Anmeldedaten.
+
+| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| EMS | BAT | PVI | PM | WB | DCDC | INFO | DB | SYS |
+
+## Messwerte lesen
+
+```sh
+./e3dcset -l 2
+./e3dcset -r EMS_BAT_SOC -q
+./e3dcset -r 0x01000008 -j
+./e3dcset -r BAT_REQ_ASOC -b 0 -j
+./e3dcset -r PVI_ON_GRID -i 0 -q
+./e3dcset -m 0 -j
+./e3dcset --info -j
+./e3dcset -r EMS_POWER_PV --watch --interval 10 -j
+```
+
+| Option | Bedeutung |
+|---|---|
+| `-r TAG` | Einen Request-Tag lesen. Name, Dezimalzahl oder Hexwert mit `0x` sind möglich. Response-Tags werden abgewiesen. |
+| `-b N`, `-i N` | Index für einen BAT- oder PVI-Messwert mit `-r`. Standard ist 0. Nur eine der beiden Schreibweisen verwenden. |
+| `-m N` | Batteriemodul mit allen gemeldeten Zellblöcken lesen. Der Index steht direkt hinter `-m`. |
+| `--info` | Seriennummer, Produktionsdatum und Softwareversion abfragen. |
+| `-q` | Nur den Messwert ausgeben. Gilt für `-r`. |
+| `-j` | JSON für `-r`, `-m`, `--info` oder `-H` ausgeben. Schließt `-q` und die CSV-Optionen aus. |
+| `-w`, `--watch` | Einzelabfrage mit `-r` wiederholen. Mit Strg+C beenden. |
+| `--interval N` | Bei `--watch` nach jeder Antwort N Sekunden warten. Standard 5, mindestens 1. |
+
+Modul- und Geräteindizes beginnen bei 0. Die CLI akzeptiert ganze Zahlen bis 65535. Welche Indizes vorhanden sind, bestimmt das Gerät. System- und Modulantworten können Gerätekennungen enthalten.
+
+### JSON auswerten
+
+Die Form hängt von der Abfrage ab. `-r EMS_POWER_PV -j` liefert im Simulator dieses Objekt.
+
+```json
+{"tag":25165825,"name":"EMS_POWER_PV","value":420,"unit":"W"}
+```
+
+`tag` ist hier die numerische Antwortkennung. Andere Messwerte wie `EMS_BAT_SOC` enthalten `type` und gegebenenfalls `description`. `BAT_REQ_ASOC` liefert direkt eine Zahl. `-m 0 -j` sammelt die Zellblöcke unter `data.dcbs`. Bei `--watch -j` erscheint pro erfolgreicher Abfrage eine Zeile. Die [Historienantwort](ENERGYLINK.md#historie) hat eigene Felder.
+
+## Historie
+
+```sh
+./e3dcset -H day
+./e3dcset -H week -D 2026-12-16 -j
+./e3dcset -H month -D 2026-11-01 --raw
+./e3dcset -H year -D 2024-06-01
+```
+
+`-H` wählt den Zeitraum. `-D YYYY-MM-DD` wählt ein Datum innerhalb des gewünschten Zeitraums. Ohne Datum oder mit `-D today` gilt das lokale Tagesdatum des ausführenden Rechners. Ohne Formatoption erscheint eine lesbare Zusammenfassung.
+
+| Argument | Kalendergrenzen | Angefragtes Intervall |
+|---|---|---|
+| `day` | Mitternacht bis zur nächsten Mitternacht | 15 Minuten |
+| `week` | Montag bis zum nächsten Montag | 1 Stunde |
+| `month` | Monatsanfang bis zum nächsten Monatsanfang | 24 Stunden |
+| `year` | Jahresanfang bis zum nächsten Jahresanfang | 7 Tage |
+
+### CSV
+
+`--raw` und `--raw-unix` liefern Unix-Sekunden. `--raw-local` liefert `YYYY-MM-DD HH:MM`. Bei der Zeitumstellung im Herbst kann eine lokale Uhrzeit zweimal vorkommen. Pro Aufruf ist nur ein CSV-Format zulässig.
+
+```text
+timestamp,pv_wh,bat_in_wh,bat_out_wh,grid_in_wh,grid_out_wh,consumption_wh
+```
+
+Der Zeitstempel ergibt sich aus dem Startzeitpunkt und der laufenden Nummer des Intervalls. Ein Messpunkt genau am Ende des Zeitraums ist zulässig. Ein vollständiger 24-Stunden-Tag kann so 97 Zeitpunkte für 96 Intervalle enthalten. Am S10 waren es an den Zeitumstellungstagen 93 beziehungsweise 101. Beim Verbinden mehrerer Tage auf doppelte Grenzpunkte achten.
+
+Die Spaltennamen stammen aus früheren Versionen. Fehlende Felder erscheinen als 0. Bei drei Tagesabfragen eines S10 entsprach die Summe der Viertelstundenwerte geteilt durch 4000 der Tagesenergie in kWh. Das passt zu mittleren Leistungen in Watt. `grid_in_wh` entsprach dabei der Einspeisung und `grid_out_wh` dem Netzbezug. Für verlässliche Summen die JSON-Bilanz verwenden. Die Zuordnung für weitere Geräte und Intervalle sowie die Behandlung möglicher Lücken im Datenstrom sind offen.
+
+## Einstellungen ändern
+
+**Diese Optionen wirken auf das Gerät.** Leistungsgrenzen in Watt und Energiemengen in Wattstunden sind verschiedene Größen. Eine höhere Ladegrenze startet für sich genommen keine Ladung.
+
+| Option | Wirkung |
+|---|---|
+| `-c W` | Maximale Ladeleistung setzen |
+| `-d W` | Maximale Entladeleistung setzen. `-d 0` fordert eine Entladegrenze von 0 W an. |
+| `-a` | Automatisches Leistungsmanagement aktivieren |
+| `-e Wh` | Manuelles Laden einer Energiemenge anfordern. `-e 0` fordert den Stopp an. |
+| `-E Wh` | Notstromreserve setzen. `-E 0` setzt sie auf 0 Wh. |
+
+- `-c`, `-d` und `-e` akzeptieren ganze Zahlen innerhalb der konfigurierten Grenzen. Sie lassen sich kombinieren. Beispiel für zwei Obergrenzen ist `-c 2400 -d 500`.
+- `-a` schließt `-c` und `-d` auch bei 0 W aus.
+- `-E` akzeptiert nichtnegative Werte mit optionalem Dezimalpunkt. Die Grenzen für `-e` gelten nur für die manuelle Ladung. Die Reserve muss zur Anlage passen.
+- `-E` ist einzeln oder zusammen mit `-d` oder `-a` zulässig. Die [Nachtladung](ENERGYLINK.md#nachtladung) zeigt beide Kombinationen.
+
+## Rückgabe und Fehlersuche
+
+Exit-Code **0** bedeutet Erfolg. Bei Eingabe-, Anmelde-, Übertragungs- oder Gerätefehlern sowie fehlenden Bestätigungen liefert die CLI **1**. Diagnosen und Debugmeldungen gehen an stderr. Bei einem einmaligen Aufruf die Ausgabe erst nach erfolgreichem Abschluss verarbeiten.
+
+```sh
+if soc=$(./e3dcset -r EMS_BAT_SOC -q)
+then
+    printf 'Ladestand %s %%\n' "$soc"
+else
+    echo 'Ladestand konnte nicht gelesen werden.' >&2
+    exit 1
+fi
+```
+
+| Beobachtung | Nächster Schritt |
+|---|---|
+| Unbekannter Tag | Pfad zu `-t` prüfen und die passende Kategorie mit `-l` auflisten. |
+| Konfiguration nicht lesbar | Arbeitsverzeichnis, `-p` und Leserechte des Dienstbenutzers prüfen. |
+| Verbindung scheitert | Zieladresse, Port und RSCP-Freigabe am Gerät prüfen. |
+| Historie fehlt | Ein abgeschlossenes Datum im verfügbaren Zeitraum wählen und Zeitzone prüfen. |
+| Bestätigung fehlt | Vor einer Wiederholung den tatsächlichen Gerätezustand kontrollieren. Auch ein Teil des Auftrags kann wirksam sein. |
+
+Eigene Tag-Namen lassen sich in einer Kopie der [Tag-Datei](../e3dcset.tags) ergänzen. Unter `[EMS]` steht beispielsweise `EMS_POWER_PV = 0x01000001 # PV-Leistung in Watt`. Der Abschnitt `[INTERPRETATIONS]` ordnet einem Paar aus Tag und Wert einen Text zu. Die Kopie mit `-t` auswählen.

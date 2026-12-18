@@ -35,18 +35,18 @@ public:
     /*
      * \brief Create a RSCP frame from one single RscpValue struct into the pre-allocated \var frameBuffer.
      *        The data is aligned in line inside the frameBuffer structure to allow direct send of the complete frame.
-     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameBuffer().
+     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameData().
      * @param frame       - Pointer to an rscp frame struct (should be != NULL)
      * @param data        - Pointer to the first RSCP value struct in line.
      * @param dataLength  - Data length of the data buffer in bytes.
      * @param calcCRC     - If set TRUE the CRC for the frame is calculated and appended to the frame.
      * @return	          - RSCP error code if the function fails else RSCP::OK
      */
-    int32_t createFrameAsBuffer(SRscpFrameBuffer* frameBuffer, const uint8_t * data, uint16_t dataLength, bool calcCRC);
+    int32_t createFrameAsBuffer(SRscpFrameBuffer* frameBuffer, const uint8_t * data, size_t dataLength, bool calcCRC);
     /*
      * \brief Create a RSCP frame from one single RscpValue struct into the pre-allocated \var frameBuffer.
      *        The data is aligned in line inside the frameBuffer structure to allow direct send of the complete frame.
-     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameBuffer().
+     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameData().
      * @param frame   - Pointer to an rscp frame struct (should be != NULL)
      * @param data    - RSCP value struct
      * @param calcCRC - If set TRUE the CRC for the frame is calculated and appended to the frame.
@@ -56,7 +56,7 @@ public:
     /*
      * \brief Create a RSCP frame from more than one RscpValue struct into the pre-allocated \var frameBuffer.
      *        The data is aligned in line inside the frameBuffer structure to allow direct send of the complete frame.
-     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameBuffer().
+     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameData().
      * @param frame   - Pointer to an rscp frame struct (should be != NULL)
      * @param data    - Reference RSCP value struct
      * @param calcCRC - If set TRUE the CRC for the frame is calculated and appended to the frame.
@@ -66,7 +66,7 @@ public:
     /*
      * \brief Create a RSCP frame from SRscpFrame struct into the pre-allocated \var frameBuffer.
      *        The data is aligned in line inside the frameBuffer structure to allow direct send of the complete frame.
-     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameBuffer().
+     * 		  The user is responsible to free the memory of \var frameBuffer with RscpProtocol::destroyFrameData().
      * @param frame   - Pointer to an rscp frame struct (should be != NULL)
      * @param data    - vector with RSCP value structs
      * @param calcCRC - If set TRUE the CRC for the frame is calculated and appended to the frame.
@@ -251,16 +251,16 @@ public:
      * @param dataLength - Length of the value buffer
      * @return           - RSCP error code if the function fails else RSCP::OK
      */
-    int32_t createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength) {
+    int32_t createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength) {
     	return createValue(response, tag, value, dataLength, RSCP::eTypeByteArray);
     }
     /*
-     * @copydoc RscpProtocol::createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength);
+     * @copydoc RscpProtocol::createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength);
      *
-     * Same as RscpProtocol::createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength)
+     * Same as RscpProtocol::createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength)
      * but the data type can be user defined.
      */
-	int32_t createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t * data, const uint16_t & dataLength, const uint8_t &dataType);
+	int32_t createValue(SRscpValue* response, const SRscpTag & tag, const uint8_t * data, size_t dataLength, const uint8_t &dataType);
     /*
      * @copydoc RscpProtocol::createErrorValue(SRscpValue* response, const SRscpTag & tag, const uint32_t & error)
      */
@@ -353,19 +353,19 @@ public:
      */
     int32_t appendValue(SRscpValue* response, const std::vector<SRscpValue> & value);
     /*
-     * @copydoc RscpProtocol::appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength);
+     * @copydoc RscpProtocol::appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength);
      *
      * This function adds a new TAG value with \var value as the data of \var dataLength bytes.
      */
-    int32_t appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength) {
+    int32_t appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength) {
     	return appendValue(response, tag, value, dataLength, RSCP::eTypeByteArray);
     }
     /*
-     * @copydoc RscpProtocol::appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, const uint16_t & dataLength, const uint8_t &dataType);
+     * @copydoc RscpProtocol::appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* value, size_t dataLength, const uint8_t &dataType);
      *
      * This function adds a new TAG value with \var value as the data of \var dataLength bytes and \var dataType as type.
      */
-    int32_t appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* data, const uint16_t & dataLength, const uint8_t &dataType);
+    int32_t appendValue(SRscpValue* response, const SRscpTag & tag, const uint8_t* data, size_t dataLength, const uint8_t &dataType);
     /*
      * @copydoc RscpProtocol::appendValueType(SRscpValue* response, const SRscpTag & tag, const bool & value);
      *
@@ -408,7 +408,7 @@ public:
      * @return		- The value in the requested data type.
      */
     bool getValueAsBool(const SRscpValue* value) {
-    	return getValue<bool>(value);
+        return getValue<uint8_t>(value) != 0;
     }
 	/*!
 	 * \copydoc RscpProtocol::getValueAsBool(const SRscpValue* value)
@@ -537,19 +537,20 @@ public:
     	return destroyFrameData(&frameBuffer);
     }
 private:
+    int32_t serialize(SRscpFrameBuffer*, SRscpFrameHeader, const uint8_t*, uint16_t, bool);
     /*
      * \brief This function calculates the ethernet protocol CRC32 hash from \var data over \var length bytes.
      * @param - Pointer to a data buffer
      * @param - Length of the buffer data
      * @return The calculated CRC32 value is returned.
      */
-    uint32_t calculateCRC32(const uint8_t *data, uint16_t length);
+    uint32_t calculateCRC32(const uint8_t *data, uint32_t length);
     /*
      * \brief This function sets the current time in seconds and nanoseconds to the frame.
      * @param - Pointer to an rscp frame object.
      * @return True on success else false.
      */
-    bool setHeaderTimestamp(SRscpFrame *frame);
+    bool setHeaderTimestamp(SRscpFrameHeader *frame);
 };
 
 #endif /* RSCPPROTOCOL_H_ */

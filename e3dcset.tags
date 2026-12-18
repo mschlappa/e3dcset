@@ -197,6 +197,9 @@ DB_CONSUMPTION = 0x06800007 # Response: Hausverbrauch (Wh)
 DB_BAT_CHARGE_LEVEL = 0x0680000A # Response: Batterie-Ladezustand (%)
 DB_AUTARKY = 0x0680000D # Response: Autarkiegrad (%)
 
+[SYS]
+SYS_REQ_IS_SYSTEM_REBOOTING = 0x0C000002 # Neustartstatus abfragen
+
 [INTERPRETATIONS]
 # EMS_COUPLING_MODE (0x01000009)
 0x01000009:0 = DC-gekoppelt

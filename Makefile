@@ -1,72 +1,40 @@
-CXX=g++
-CXXFLAGS=-O3 -MMD -MP
-CC=gcc
-CFLAGS=-O2 -Wall -Wextra -std=c99
-ROOT_VALUE=e3dcset
+CXX ?= c++
+CXXFLAGS ?= -O2 -Wall -Wextra -std=c++11
+BUILD ?= .build
+COMMON = e3dcset.cpp JsonOutput.cpp Input.cpp RscpProtocol.cpp AES.cpp
+HEADERS = JsonOutput.h Input.h RscpProtocol.h RscpTypes.h RscpTags.h AES.h SocketConnection.h
+SANITIZE = -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
-# Directory structure
-SRCDIR=src
-INCDIR=include
+.PHONY: all clean test sanitize test-energylink
+all: e3dcset
 
-# Add include directory to compiler flags
-CXXFLAGS+=-I$(INCDIR)
+e3dcset: $(COMMON) SocketConnection.cpp $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(COMMON) SocketConnection.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-# Source files
-SOURCES=$(SRCDIR)/e3dcset.cpp $(SRCDIR)/config.cpp $(SRCDIR)/rscp_handler.cpp \
-        $(SRCDIR)/output.cpp $(SRCDIR)/history.cpp $(SRCDIR)/RscpProtocol.cpp \
-        $(SRCDIR)/AES.cpp $(SRCDIR)/SocketConnection.cpp
+$(BUILD):
+	mkdir -p $@
 
-# Object files and dependency files
-OBJECTS=$(SOURCES:.cpp=.o)
-DEPS=$(SOURCES:.cpp=.d)
+$(BUILD)/offline: $(COMMON) tests/offline_socket.cpp $(HEADERS) | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG -I. $(COMMON) tests/offline_socket.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-# C test files
-TEST_DIR=tests
-TEST_SOURCES=$(wildcard $(TEST_DIR)/test_*.c)
-TEST_BINARIES=$(TEST_SOURCES:.c=)
+$(BUILD)/check_protocol: tests/check_protocol.cpp RscpProtocol.cpp $(HEADERS) | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG -I. tests/check_protocol.cpp RscpProtocol.cpp $(LDFLAGS) -lz $(LDLIBS) -o $@
 
-# C++ test files (Catch2)
-CXX_TEST_SOURCES=$(TEST_DIR)/test_main.cpp $(TEST_DIR)/test_constants.cpp $(TEST_DIR)/test_helpers.cpp
-CXX_TEST_BINARY=$(TEST_DIR)/run_tests
+$(BUILD)/check_socket: tests/check_socket.cpp SocketConnection.cpp SocketConnection.h | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG -I. tests/check_socket.cpp SocketConnection.cpp $(LDFLAGS) $(LDLIBS) -o $@
 
-all: $(ROOT_VALUE)
+test: $(BUILD)/offline $(BUILD)/check_protocol $(BUILD)/check_socket
+	$(BUILD)/check_socket
+	$(BUILD)/check_protocol
+	python3 tests/check_cli.py $(BUILD)/offline
 
-# Link object files
-$(ROOT_VALUE): $(OBJECTS)
-	$(CXX) $(CXXFLAGS) $(OBJECTS) -o $@
+ENERGYLINK_DIR ?= ../EnergyLink
+test-energylink: .build/offline
+	node tests/check_energylink.cjs "$(ENERGYLINK_DIR)"
 
-# Compile source files to object files
-$(SRCDIR)/%.o: $(SRCDIR)/%.cpp
-	$(CXX) $(CXXFLAGS) -c $< -o $@
-
-# Include generated dependency files
--include $(DEPS)
-
-# Build and run all tests
-test: $(TEST_BINARIES) $(CXX_TEST_BINARY)
-	@echo "========================================="
-	@echo "Running e3dcset Test Suite"
-	@echo "========================================="
-	@for test in $(TEST_BINARIES); do \
-		$$test || exit 1; \
-	done
-	@echo "--- C++ Unit Tests (Catch2) ---"
-	./$(CXX_TEST_BINARY)
-	@echo "--- CLI Validation Tests ---"
-	@cd $(TEST_DIR) && ./test_cli_validation.sh
-	@echo "========================================="
-	@echo "All tests passed!"
-	@echo "========================================="
-
-# Build individual C test binaries
-$(TEST_DIR)/test_%: $(TEST_DIR)/test_%.c $(TEST_DIR)/test_framework.h
-	$(CC) $(CFLAGS) -I$(TEST_DIR) $< -o $@
-
-# Build C++ test binary (Catch2)
-$(CXX_TEST_BINARY): $(CXX_TEST_SOURCES)
-	$(CXX) -Wall -std=c++11 -I$(TEST_DIR) -I$(INCDIR) -o $@ $(CXX_TEST_SOURCES)
+sanitize:
+	$(MAKE) BUILD=.build/sanitize CXXFLAGS="$(CXXFLAGS) $(SANITIZE)" test
 
 clean:
-	-rm -f $(ROOT_VALUE) $(VECTOR) $(TEST_BINARIES) $(CXX_TEST_BINARY) $(OBJECTS) $(DEPS)
-
-.PHONY: all test clean
+	rm -f e3dcset
+	rm -rf .build

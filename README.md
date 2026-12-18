@@ -1,179 +1,58 @@
-# e3dcset - E3DC S10 Steuerung & Überwachung
+# e3dcset für E3/DC S10
 
-![Build](https://github.com/jarvis-schlappa/e3dcset/actions/workflows/build.yml/badge.svg)
+[![Build und Offline-Tests](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml/badge.svg)](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml)
 
-Ein leistungsstarkes Kommandozeilen-Tool zur Steuerung und Überwachung von E3DC S10 Hauskraftwerken über das RSCP-Protokoll.
+Mit `e3dcset` liest du Ladestand, PV-Leistung, Zellblöcke und Energiebilanzen direkt am S10 über RSCP. Für Skripte gibt es Einzelwerte, JSON und CSV. Das Programm kann auch Leistungsgrenzen und die Notstromreserve ändern. Es läuft eigenständig unter Linux und macOS.
 
-**Funktionen:**
-- ⚡ Batterie-Lade-/Entladeleistung steuern
-- 📊 Echtzeit-Werte von RSCP-Tags abfragen (inkl. JSON-Output)
-- 📈 Historische Energiedaten analysieren (Tag/Woche/Monat/Jahr)
-- 🔋 Batterie-Gesundheit überwachen (SOC, SOH, Ladezyklen)
-- 🏷️ Dynamisches Tag-Management über externe Konfigurationsdatei
+**Du verwendest bereits eine ältere Version?** Lies vor dem Wechsel die [Migrationsanleitung](docs/MIGRATION.md). Sichere deine Einstellungen außerhalb des Checkouts. Die neue Vorlage heißt `e3dcset.config.example`.
 
----
+## Erste Abfrage
 
-## Schnellstart
+Voraussetzungen sind ein C++11-Compiler, Make und ein S10 mit erreichbarer RSCP-Schnittstelle. Alle Beispiele im Schnellstart sind Lesezugriffe.
 
-### Installation
-
-```bash
-# Repository klonen
-git clone https://github.com/jarvis-schlappa/e3dcset.git
+```sh
+git clone https://github.com/mschlappa/e3dcset.git
 cd e3dcset
-
-# Konfiguration erstellen (siehe e3dcset.config.example)
-cp e3dcset.config.example e3dcset.config
-nano e3dcset.config
-chmod 600 e3dcset.config
-
-# Kompilieren
 make
+./e3dcset --help
+./e3dcset -l 1
 ```
 
-### Erste Schritte
+Lege das Programm und seine Einstellungen in einem eigenen Ordner ab. Die letzte Kopie mit `cp -n` schützt eine vorhandene Konfiguration. Für Updates nutze den [Ablauf mit Sicherung](docs/MIGRATION.md#programm-austauschen).
 
-```bash
-# Batterie-Ladezustand prüfen
-./e3dcset -r EMS_BAT_SOC
-
-# Heutige PV-Produktion anzeigen
-./e3dcset -H day
-
-# Batterie auf 2000W laden, Entladung blockieren
-./e3dcset -c 2000 -d 1
-
-# Zurück zu automatischem Modus
-./e3dcset -a
+```sh
+umask 077
+ziel="$HOME/.local/share/e3dcset"
+mkdir -p "$ziel"
+cp e3dcset e3dcset.tags "$ziel/"
+cp -n e3dcset.config.example "$ziel/e3dcset.config"
+cd "$ziel"
+chmod 600 e3dcset.config
+nano e3dcset.config
 ```
 
-### JSON-Output für Automatisierung
+Trage die IPv4-Adresse und den RSCP-Port deines S10 ein. Ergänze Benutzername, Passwort und RSCP-Passwort in der privaten Datei oder nutze die [drei Umgebungsvariablen](docs/CONFIGURATION.md). Nichtleere Variablen haben für das jeweilige Feld Vorrang. Halte die Anmeldedaten aus dem Repository, aus Screenshots und aus Fehlerberichten heraus.
 
-```bash
-# Strukturierte Daten ausgeben (NDJSON – ein JSON-Objekt pro Zeile)
-./e3dcset -r EMS_BAT_SOC -j
-# Output: {"tag":"EMS_BAT_SOC","hex":"0x01000008","value":85,"unit":"%"}
-
-# System-Informationen als JSON
-./e3dcset --info -j
-
-# Mit jq verarbeiten
-POWER=$(./e3dcset -r EMS_POWER_PV -j | jq -r '.value')
-echo "PV-Leistung: ${POWER}W"
+```sh
+./e3dcset -r EMS_BAT_SOC -q
+./e3dcset -r EMS_POWER_PV -j
+./e3dcset -m 0 -j
+./e3dcset -H day -j
+./e3dcset -H week --raw
 ```
 
-### System-Informationen
+Die erste Zeile liefert den Ladestand in Prozent. Die folgenden Abfragen zeigen PV-Leistung, Batterieinformationen mit Zellblöcken, die Tagesbilanz und den Wochenverlauf. `--raw` liefert Unix-Sekunden. Für lokale Uhrzeiten verwende `--raw-local`.
 
-```bash
-# SW-Version, Seriennummer, Produktionsdatum
-./e3dcset --info
-```
+## Was möchtest du tun?
 
-### History-Rohdaten (CSV)
+| Aufgabe | Anleitung |
+|---|---|
+| Messwerte lesen, CSV verarbeiten oder Leistung begrenzen | [Befehlsreferenz](docs/CLI.md) |
+| Einstellungen und Zugangsdaten einrichten | [Konfiguration](docs/CONFIGURATION.md) |
+| Eine bestehende Installation aktualisieren oder zurücksetzen | [Migration und Rückkehr zur vorherigen Version](docs/MIGRATION.md) |
+| EnergyLink anbinden und die Nachtladung verstehen | [EnergyLink](docs/ENERGYLINK.md) |
+| Ablauf, RSCP und die schnellere Modulabfrage nachvollziehen | [Architektur](docs/ARCHITECTURE.md) |
+| Kompilieren und ohne Gerät testen | [Build und Tests](docs/BUILDING.md) |
+| Änderungen seit der letzten Version nachlesen | [Versionshistorie](docs/CHANGELOG.md) |
 
-```bash
-# 15-Minuten-Einzelwerte als CSV
-./e3dcset -H day --raw
-./e3dcset -H day -D 2024-11-20 --raw
-```
-
----
-
-## Dokumentation
-
-📖 **Vollständige Dokumentation:**
-- **[USAGE.md](docs/USAGE.md)** – CLI-Referenz, alle Flags & Beispiele
-- **[CONFIGURATION.md](docs/CONFIGURATION.md)** – Config-Format, Umgebungsvariablen
-- **[BUILDING.md](docs/BUILDING.md)** – Build-Anleitung, Tests, Plattformen
-- **[ARCHITECTURE.md](docs/ARCHITECTURE.md)** – Code-Struktur, Module
-- **[CHANGELOG.md](docs/CHANGELOG.md)** – Versionshistorie
-
----
-
-## Befehlsübersicht
-
-```
-Leistungssteuerung:
-  -c <watt>     Ladeleistung setzen
-  -d <watt>     Entladeleistung setzen (1 = blockiert)
-  -e <wh>       Manuelles Laden mit Energiemenge (0 = stoppen)
-  -E <wh>       Notstromreserve setzen (0 = deaktivieren)
-  -a            Automatisches Leistungsmanagement
-
-Datenabfragen:
-  -r <tag>      RSCP-Tag abfragen (Name oder Hex)
-  -b <index>    Device-Index für BAT/PVI Container-Tags (Standard: 0)
-  -m <index>    Alle Werte eines Batterie-Moduls inkl. DCBs
-  -q            Quiet-Mode (nur Wert ausgeben)
-  -j            JSON/NDJSON-Output
-  --info        System-Informationen (SW-Version, Seriennummer, Produktionsdatum)
-  -l [kat]      Tags auflisten (1-8)
-  -w            Watch-Mode (kontinuierliche Überwachung)
-  --interval    Watch-Intervall in Sekunden (Standard: 5)
-
-Historische Daten:
-  -H <typ>      History abfragen (day|week|month|year)
-  -D <datum>    Datum angeben (YYYY-MM-DD, Standard: today)
-  --raw         CSV-Ausgabe der History-Einzelwerte (nur mit -H)
-
-Allgemein:
-  -h, --help    Hilfe anzeigen
-  -p <pfad>     Config-Pfad (Standard: e3dcset.config)
-  -t <pfad>     Tags-Pfad (Standard: e3dcset.tags)
-```
-
-Siehe [USAGE.md](docs/USAGE.md) für Details und Beispiele.
-
----
-
-## Beispiele
-
-**Batterie-Gesundheit überwachen:**
-```bash
-./e3dcset -r BAT_REQ_RSOC         # Relativer SOC (Portal-Anzeige)
-./e3dcset -r BAT_REQ_ASOC         # State of Health
-./e3dcset -r BAT_REQ_CHARGE_CYCLES # Ladezyklen
-./e3dcset -m 0                     # Alle Werte inkl. DCB-Module
-```
-
-**Historische Daten:**
-```bash
-./e3dcset -H day                   # Heute
-./e3dcset -H week -D 2024-11-15    # Bestimmte Woche
-./e3dcset -H month -j              # Monat als JSON
-```
-
-**Skriptierung:**
-```bash
-SOC=$(./e3dcset -r EMS_BAT_SOC -q)
-if [ $SOC -lt 30 ]; then
-  ./e3dcset -c 3000 -d 1  # Batterie laden
-fi
-```
-
----
-
-## Kompatibilität
-
-- **System:** E3DC S10 Hauskraftwerke
-- **Protokoll:** RSCP (AES-256-verschlüsselt)
-- **OS:** Linux (Debian, Ubuntu, Raspberry Pi), macOS
-- **Compiler:** g++ (C++11 oder neuer)
-
----
-
-## Support & Entwicklung
-
-- **Tests:** `make test`
-- **Build:** `make clean && make`
-- **Debug:** `debug=1` in Config-Datei setzen
-
-Bei Problemen siehe [USAGE.md – Fehlerbehebung](docs/USAGE.md#fehlerbehebung).
-
----
-
-**Version:** 2.2  
-**Lizenz:** Siehe [LICENSE](LICENSE)  
-**Maintainer:** Community-driven
-
-**Basiert auf:** E3DC RSCP-Protokoll-Dokumentation
+**Vor dem ersten Stellbefehl** die Leistungs- und Energiegrenzen der eigenen Anlage prüfen. Bei fehlender Bestätigung zuerst am Gerät nachsehen, welche Einstellung bereits wirksam ist. Das Programm wiederholt Stellbefehle nicht automatisch.

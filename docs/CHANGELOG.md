@@ -1,37 +1,33 @@
-# CHANGELOG – Versionshistorie
+# Versionshistorie
 
-Alle bemerkenswerten Änderungen an `e3dcset` werden in dieser Datei dokumentiert.
+[Übersicht](../README.md) · [Migrationsanleitung](MIGRATION.md)
 
-Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
+## 4.0.0 in Vorbereitung · 18. Dezember 2026
 
----
+Der Versionsvorschlag berücksichtigt die geänderte Projektstruktur, die private Konfigurationsdatei und die strengere Fehlerbehandlung. Die letzte getaggte Version ist [v3.0.0](https://github.com/mschlappa/e3dcset/tree/v3.0.0).
 
-## [Unreleased]
+### Vor dem Update
 
-### Neue Features
-- **`--raw` Flag** (PR #51) – CSV-Ausgabe der History-Einzelwerte (nur mit `-H`)
-- **`--info` Flag** (PR #52) – System-Informationen abfragen (SW-Version, Seriennummer, Produktionsdatum)
-- **`-b <index>` Flag** (PR #58, #60) – Device-Index für BAT- und PVI-Container-Tags
-- **`-h` / `--help` Flag** (PR #56) – Hilfe-Ausgabe mit Optionsübersicht
+- Die Vorlage heißt `e3dcset.config.example`. Eine vorhandene `e3dcset.config` vor dem Update außerhalb des Checkouts sichern. Das Programm verwendet den bisherigen Dateinamen oder den über `-p` angegebenen Pfad.
+- Die drei Umgebungsvariablen für die Anmeldung haben wie in v3.0.0 einzeln Vorrang vor den Werten in der Datei. Leere Variablen verwenden den Dateiwert.
+- Ungültige Eingaben, doppelte Optionen und fehlende oder abweichende Bestätigungen führen zu einem Fehlerstatus. Skripte sollten den Exit-Code prüfen, bevor sie die Ausgabe auswerten.
+- Die C++-Quellen und Header liegen im Projektstamm. Der Code für Argumente, Konfiguration und Kalender liegt in `Input.cpp`, die JSON-Ausgabe in `JsonOutput.cpp`. Eigene Builds und eingebundene RSCP-Komponenten neu kompilieren.
 
-### Verbesserungen
-- **NDJSON-Output** (PR #54) – `-j` gibt jetzt NDJSON aus (ein JSON-Objekt pro Zeile), auch für `--info` und `-m`
-- **BAT-Container-Wrap** (PR #58) – BAT-Tags werden automatisch in `BAT_REQ_DATA` Container verpackt
-- **PVI-Container-Wrap** (PR #60) – PVI-Tags werden automatisch in `PVI_REQ_DATA` Container verpackt
-- **`-m -j` valides JSON** (PR #62) – Modul-Info-Dump mit `-j` erzeugt jetzt valides JSON
-- **CLI-Validierung** (PR #56) – Prüfung auf ungültige Argument-Kombinationen (`--raw` ohne `-H`, `-w` ohne `-r`, `--raw`+`--info`, Datumsvalidierung)
+### Messwerte und Steuerung
 
-### Dokumentation
-- **Neue Dokumentationsstruktur:**
-  - Kompakte README.md (1-Seiten-Übersicht)
-  - docs/USAGE.md (vollständige CLI-Referenz)
-  - docs/CONFIGURATION.md (Config-Format, Env-Vars)
-  - docs/BUILDING.md (Build-Anleitung, Plattformen)
-  - docs/ARCHITECTURE.md (Code-Struktur, Design)
-  - docs/CHANGELOG.md (diese Datei)
-- `e3dcset.config.example` mit allen Feldern und Kommentaren
+- Die feste Pause nach der Anmeldung entfällt. Modulabfragen prüfen Batterie- und Zellblockindizes getrennt und verarbeiten auch Int32-Indizes. Die JSON-Ausgabe erscheint nach dem letzten bestätigten Zellblock.
+- Kalendergrenzen berücksichtigen Schaltjahre und Zeitumstellungen. Der letzte Messpunkt darf genau an der Grenze liegen. `--raw` behält Unix-Sekunden bei. Hinzu kommen `--raw-unix` als Alias und `--raw-local` für lokale Uhrzeiten.
+- `-i` ist ein Alias für `-b`. `-l 0` zeigt die Kategorien, `-l 9` die SYS-Tags. `--info -j` liefert ein einzelnes JSON-Dokument.
+- Die Nachtladung unterstützt kombinierte Befehle für Entladegrenze oder Automatik und Reserve. Die Bestätigungen werden einzeln geprüft. Nach fehlender Antwort erfolgt keine automatische Wiederholung.
+- Die Verwaltung von RSCP-Frames, Längenprüfungen, CRC32 und die Verarbeitung geteilter Antworten wurden überarbeitet. Hinzu kommen Offline-Tests, Sanitizer und der optionale EnergyLink-Test.
 
----
+## [3.0.0](https://github.com/mschlappa/e3dcset/tree/v3.0.0) · 11. Februar 2026
+
+Der Git-Stand `c90bfc9` führte die modulare Quellstruktur, Tests und CI zusammen. Mit diesem Stand waren unter anderem die JSON-Ausgabe, `--info`, `--watch`, die Geräteauswahl über `-b`, der CSV-Export mit `--raw` und die Anmeldung per Umgebungsvariablen verfügbar.
+
+## Frühere Versionen
+
+Die folgenden Einträge dokumentieren frühere Entwicklungsstände. Für aktuelle Optionen und die unterstützten Umgebungsvariablen gelten die [Befehlsreferenz](CLI.md) und die [Konfiguration](CONFIGURATION.md).
 
 ## [2.2] – 2026-02-10
 
@@ -42,8 +38,6 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
   - `E3DC_USER` – Portal-Benutzername
   - `E3DC_PASSWORD` – Portal-Passwort
   - `E3DC_AES_PASSWORD` – RSCP-Passwort
-  - `E3DC_SERVER_IP` – E3DC IP-Adresse
-  - `E3DC_SERVER_PORT` – RSCP Port
 - Environment-Variablen **überschreiben** Config-Datei-Werte
 - Nützlich für Docker, CI/CD, Kubernetes Secrets
 
@@ -270,7 +264,7 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 
 #### Leistungsmanagement
 - **`-c <watt>` Flag** – Batterie-Ladeleistung setzen
-- **`-d <watt>` Flag** – Batterie-Entladeleistung setzen (1 = blockiert)
+- **`-d <watt>` Flag** – Maximale Batterie-Entladeleistung in Watt setzen
 - **`-e <wh>` Flag** – Manuelles Laden mit Energiemenge (0 = stoppen)
 - **`-a` Flag** – Automatisches Leistungsmanagement aktivieren
 
@@ -294,42 +288,3 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/).
 - **AES-256-Verschlüsselung** für RSCP-Kommunikation
 - **TCP-Socket-Verbindung** zum E3DC-System
 - Authentifizierung via Portal-Credentials
-
----
-
-## Geplant für nächste Versionen
-
-### [2.3] – Geplant
-- [ ] MQTT-Support für Home Assistant Integration
-- [ ] Prometheus-Exporter für Monitoring
-- [ ] Wallbox-Steuerung (`WB_*` Tags)
-- [ ] Auto-Discovery von E3DC-Systemen im Netzwerk
-- [ ] Config-Wizard für erste Einrichtung
-
-### [3.0] – Roadmap
-- [ ] Web-Interface (optional)
-- [ ] Historische Daten in SQLite speichern
-- [ ] Grafische Darstellung (gnuplot Integration)
-- [ ] Multi-System-Support (mehrere E3DC-Anlagen parallel)
-
----
-
-## Changelog-Konventionen
-
-### Kategorien
-- **Added** – Neue Features
-- **Changed** – Änderungen an existierenden Features
-- **Deprecated** – Features die in Zukunft entfernt werden
-- **Removed** – Entfernte Features
-- **Fixed** – Bug-Fixes
-- **Security** – Sicherheits-Fixes
-
-### Versionsnummern
-Format: `MAJOR.MINOR.PATCH`
-- **MAJOR** – Breaking Changes (API-Änderungen)
-- **MINOR** – Neue Features (abwärtskompatibel)
-- **PATCH** – Bug-Fixes (abwärtskompatibel)
-
----
-
-**Zurück zu:** [README](../README.md) | **Siehe auch:** [USAGE.md](USAGE.md), [CONFIGURATION.md](CONFIGURATION.md)

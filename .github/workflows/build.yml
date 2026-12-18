@@ -1,56 +1,23 @@
-name: Build & Test
-
-on:
-  push:
-    branches: [ master ]
-  pull_request:
-    branches: [ master ]
-
+name: Build and offline tests
+on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  build-ubuntu:
-    runs-on: ubuntu-latest
+  test:
     strategy:
+      fail-fast: false
       matrix:
-        compiler: [g++, clang++]
-    
+        include:
+          - {os: ubuntu-latest, compiler: g++}
+          - {os: ubuntu-latest, compiler: clang++}
+          - {os: macos-latest, compiler: clang++}
+    runs-on: ${{ matrix.os }}
+    env:
+      CXX: ${{ matrix.compiler }}
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y build-essential
-    
-    - name: Build with ${{ matrix.compiler }}
-      run: |
-        CXX=${{ matrix.compiler }} make clean
-        CXX=${{ matrix.compiler }} CXXFLAGS="-Wall -Wextra" make
-    
-    - name: Check binary exists
-      run: |
-        test -f e3dcset
-        file e3dcset
-        ldd e3dcset || true
-    
-    - name: Run tests
-      run: make test
-
-  build-macos:
-    runs-on: macos-latest
-    
-    steps:
-    - uses: actions/checkout@v3
-    
-    - name: Build with clang (macOS default)
-      run: |
-        make clean
-        CXX=clang++ CXXFLAGS="-Wall -Wextra" make
-    
-    - name: Check binary exists
-      run: |
-        test -f e3dcset
-        file e3dcset
-        otool -L e3dcset || true
-    
-    - name: Run tests
-      run: make test
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make all
+      - run: make test
+      - run: make sanitize

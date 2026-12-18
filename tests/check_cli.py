@@ -213,15 +213,20 @@ class Offline(unittest.TestCase):
             self.assertFalse(self.cli("-r PVI_DC_VOLTAGE -b 2 --channel 1 -j", mode, 1).stdout)
 
     def test_cell_lists(self):
-        for name, mode, expected in [("VOLTAGES", "cells-ok", [3.25, 3.28]),
-                                     ("TEMPERATURES", "cells-temp", [18.5, 19.0])]:
+        for name, mode, expected in [("VOLTAGES", "cells-ok", [3.267, 3.268]),
+                                     ("TEMPERATURES", "cells-temp", [18.5, 19.0, 0, 0, 0, 3.24, 3.25, 3.26])]:
             result = self.cli("-r BAT_REQ_DCB_ALL_CELL_"+name+" --channel 3 -j", mode)
             self.assertEqual([x["value"] for x in json.loads(result.stdout)], expected)
         for mode in ["cells-indexed", "cells-nested"]:
             result = self.cli("-r BAT_REQ_DCB_ALL_CELL_VOLTAGES --channel 3 -j", mode)
-            self.assertEqual([x["value"] for x in json.loads(result.stdout)], [3.25, 3.28])
+            self.assertEqual([x["value"] for x in json.loads(result.stdout)], [3.267, 3.268])
         for mode in ["cells-wrong", "cells-empty", "cells-error", "cells-other-block"]:
             self.assertFalse(self.cli("-r BAT_REQ_DCB_ALL_CELL_VOLTAGES --channel 3 -j", mode, 1).stdout)
+
+    def test_cell_precision(self):
+        result = self.cli("-r BAT_REQ_DCB_ALL_CELL_VOLTAGES --channel 3 -q", "cells-ok")
+        self.assertEqual([x["value"] for x in json.loads(result.stdout)], [3.267, 3.268])
+        self.assertEqual(self.cli("-r BAT_REQ_ASOC -i 1 -q", "battery").stdout, "95.00\n")
 
     def test_response_types(self):
         for mode, value in [("wide-bits", "0x0504030201"), ("short-bits", "0x00000001")]:

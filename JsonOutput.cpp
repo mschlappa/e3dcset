@@ -200,7 +200,11 @@ std::string reading(RscpProtocol& p, const SRscpValue& value, const char* descri
     } else {
         if (description && *description) o.text("description", description);
         o.text("type", typeName(value.dataType));
-        o.add("value", scalar(p, value));
+        // Preserve millivolt differences in repeated cell readings.
+        if (value.tag == TAG_BAT_DCB_CELL_VOLTAGE && value.dataType == RSCP::eTypeFloat32)
+            o.add("value", decimal(p.getValueAsFloat32(&value), 3));
+        else
+            o.add("value", scalar(p, value));
     }
     return o.str();
 }

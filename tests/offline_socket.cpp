@@ -178,9 +178,14 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.createContainerValue(&list, id | 0x00800000u);
         uint32_t key = temp ? TAG_BAT_DCB_CELL_TEMPERATURE : TAG_BAT_DCB_CELL_VOLTAGE;
         if (mode != "cells-empty") {
-            protocol.appendValue(&list, key, temp ? 18.5f : 3.25f);
+            protocol.appendValue(&list, key, temp ? 18.5f : 3.267f);
             if (mode == "cells-error") protocol.appendErrorValue(&list, key, RSCP_ERR_NOT_AVAILABLE);
-            else protocol.appendValue(&list, mode == "cells-wrong" ? TAG_BAT_RSOC : key, temp ? 19.0f : 3.28f);
+            else protocol.appendValue(&list, mode == "cells-wrong" ? TAG_BAT_RSOC : key, temp ? 19.0f : 3.268f);
+        }
+        // A temperature list can be longer than the number of physical sensors.
+        if (temp) {
+            for (float extra : {0.0f, 0.0f, 0.0f, 3.24f, 3.25f, 3.26f})
+                protocol.appendValue(&list, key, extra);
         }
         if (mode == "cells-nested" || mode == "cells-other-block") {
             SRscpValue wrapper = {};

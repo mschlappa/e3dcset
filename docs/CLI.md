@@ -146,7 +146,13 @@ Beide Aufrufe funktionieren ohne Geräteverbindung und Zugangsdaten. Fehler nenn
 
 **Nur vertrauenswürdige Kennungen verwenden.** Die Dateiprüfung kann weder die Geräteunterstützung noch die Wirkung eines Befehls feststellen. Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle. Nie pauschal die ganze Liste mit `-r` senden. Komplexe Protokollabläufe wie `-m` und `-H` erfordern eigene Programmlogik.
 
-Bei `-r PVI_AC_POWER -b 0 --channel 1` bezeichnet 0 den Wechselrichter und 1 die zweite Phase. Bei `-r BAT_REQ_DCB_ALL_CELL_VOLTAGES -b 0 --channel 1` ist 1 der zweite Zellblock. Die neuen Kanalabfragen sind im Simulator geprüft. Die Unterstützung hängt von Gerät und Firmware ab. Containerwerte erscheinen als geordnete Liste von Feldern. So bleiben mehrfach vorkommende Tags erhalten.
+Bei `-r PVI_AC_POWER -b 0 --channel 1` bezeichnet 0 den Wechselrichter und 1 die zweite Phase. Bei `-r BAT_REQ_DCB_ALL_CELL_VOLTAGES -b 0 --channel 1` ist 1 der zweite Zellblock. Kanalabfragen wurden im Simulator und stichprobenartig an einem S10 geprüft. Die Unterstützung hängt von Gerät und Firmware ab. Containerwerte erscheinen als geordnete Liste von Feldern. So bleiben mehrfach vorkommende Tags erhalten.
+
+### Zelllisten auswerten
+
+`BAT_REQ_DCB_ALL_CELL_VOLTAGES` gibt die Einzelspannungen in Volt mit drei Nachkommastellen aus. Das ist die Anzeigeauflösung. Die tatsächliche Messgenauigkeit hängt vom Gerät ab.
+
+Bei `BAT_REQ_DCB_ALL_CELL_TEMPERATURES` kann die Firmware mehr Einträge als Temperatursensoren liefern. Die Liste enthält alle gemeldeten Felder in ihrer ursprünglichen Reihenfolge. Prüfe für den passenden Block die Sensorzahl `BAT_DCB_NR_SENSOR` in der Ausgabe von `-m 0 -j` für Modul 0. Meldet der Block zwei Sensoren, berücksichtige für die Temperaturauswertung nur die ersten beiden Einträge. Die Bedeutung weiterer Felder ist geräteabhängig.
 
 ### Teilantwort bei Systemspezifikationen
 

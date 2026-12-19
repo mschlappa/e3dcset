@@ -76,6 +76,6 @@ Die Abfrage verwendet `YYYY-MM-DD`, die Antwort `TT.MM.JJJJ`. Die sechs Energiew
 
 Leistungsgrenze und Notstromreserve haben eigene Bestätigungen. Bei einem kombinierten Auftrag kann bereits eine Einstellung wirksam sein, während die andere Bestätigung fehlt. Prüfe bei Timeout oder Fehler den tatsächlichen Zustand am Gerät, bevor du einen Auftrag wiederholst. Eine Wiederholung erfolgt durch die CLI nicht automatisch.
 
-Bei einer Statusquittung für die Leistungsgrenzen prüft e3dcset nach Status 0 den Betriebsmodus und die angeforderten Wattwerte mit einer zusätzlichen Leseabfrage in derselben Verbindung. Ein abweichender Status, ein fehlendes Feld oder ein abweichender Wert führt zu einem Fehler. Die Bestätigung der Reserve bleibt unabhängig davon erforderlich.
+Beim Setzen der Leistungsgrenzen kann die unmittelbare Antwort noch frühere Werte enthalten. Nach einer vollständigen Quittung wartet e3dcset zwei Sekunden und prüft den Betriebsmodus und die angeforderten Wattwerte mit einer Leseabfrage in derselben Verbindung. Ein Fehlerstatus, ein fehlendes Feld oder eine Abweichung beim Rücklesen führt zu einem Fehler. Die Bestätigung der Reserve bleibt unabhängig davon erforderlich.
 
 Zum separaten Nachlesen eignen sich `-r EMS_GET_POWER_SETTINGS -j` und `-r EP_REQ_EP_RESERVE -j`. Die bestätigten Einstellungen allein belegen keinen Energiefluss.

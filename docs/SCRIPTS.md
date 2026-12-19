@@ -75,3 +75,7 @@ Die Abfrage verwendet `YYYY-MM-DD`, die Antwort `TT.MM.JJJJ`. Die sechs Energiew
 **Diese Optionen verändern die Anlage.** Prüfe zuerst die [zulässigen Kombinationen und Grenzwerte](CLI.md#einstellungen-ändern). Die Einstellung einer höheren Reserve allein garantiert keine Ladung aus dem Netz. Sichere die bisherigen Einstellungen, bevor du sie änderst.
 
 Leistungsgrenze und Notstromreserve haben eigene Bestätigungen. Bei einem kombinierten Auftrag kann bereits eine Einstellung wirksam sein, während die andere Bestätigung fehlt. Prüfe bei Timeout oder Fehler den tatsächlichen Zustand am Gerät, bevor du einen Auftrag wiederholst. Eine Wiederholung erfolgt durch die CLI nicht automatisch.
+
+Bei einer Statusquittung für die Leistungsgrenzen prüft e3dcset nach Status 0 den Betriebsmodus und die angeforderten Wattwerte mit einer zusätzlichen Leseabfrage in derselben Verbindung. Ein abweichender Status, ein fehlendes Feld oder ein abweichender Wert führt zu einem Fehler. Die Bestätigung der Reserve bleibt unabhängig davon erforderlich.
+
+Zum separaten Nachlesen eignen sich `-r EMS_GET_POWER_SETTINGS -j` und `-r EP_REQ_EP_RESERVE -j`. Die bestätigten Einstellungen allein belegen keinen Energiefluss.

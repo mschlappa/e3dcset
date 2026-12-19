@@ -35,6 +35,7 @@ static uint8_t ucDecryptionIV[AES_BLOCK_SIZE];
 static Config e3dc_config;
 
 static bool debug = false;
+static bool powerReadbackNeeded = false;
 
 // Globale Command Context Instanz
 static CommandContext g_ctx;
@@ -66,6 +67,11 @@ static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
         // free memory of sub-container as it is now copied to rootValue
         protocol.destroyValueData(authenContainer);
 
+    } else if (powerReadbackNeeded) {
+        // Nach einer Statusquittung nur lesen, auch bei kombinierten Befehlen.
+        powerReadbackNeeded = false;
+        expected.insert(TAG_EMS_GET_POWER_SETTINGS);
+        status = protocol.appendValue(&rootValue, TAG_EMS_REQ_GET_POWER_SETTINGS);
     }else{
 
         if (g_ctx.systemInfo) {
@@ -677,66 +683,57 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
         break;
     }
 
-    case TAG_EMS_SET_POWER_SETTINGS: {
-            bool charge = !g_ctx.ladeLeistungGesetzt;
-            bool discharge = !g_ctx.entladeLeistungGesetzt;
-            bool limits = !g_ctx.automatischLeistungEinstellen;
-            auto PMData = protocol->getValueAsContainer(response);
-            for (auto& setting : PMData) {
-                bool isPower = setting.dataType == RSCP::eTypeUInt32 && setting.length == sizeof(uint32_t);
-                switch (setting.tag) {
-                    case TAG_EMS_POWER_LIMITS_USED:
-                    case TAG_EMS_RES_POWER_LIMITS_USED: {
-                        bool active = protocol->getValueAsBool(&setting);
-                        limits = setting.dataType == RSCP::eTypeBool && setting.length == 1 &&
-                                 active != g_ctx.automatischLeistungEinstellen;
-                        if (active) printf("POWER_LIMITS_USED\n");
-                        break;
-                    }
-                    case TAG_EMS_MAX_CHARGE_POWER:
-                    case TAG_EMS_RES_MAX_CHARGE_POWER: {
-                        uint32_t power = protocol->getValueAsUInt32(&setting);
-                        if (g_ctx.ladeLeistungGesetzt) charge = isPower && power == g_ctx.ladeLeistung;
-                        printf("MAX_CHARGE_POWER %u W\n", power);
-                        break;
-                    }
-                    case TAG_EMS_MAX_DISCHARGE_POWER:
-                    case TAG_EMS_RES_MAX_DISCHARGE_POWER: {
-                        uint32_t power = protocol->getValueAsUInt32(&setting);
-                        if (g_ctx.entladeLeistungGesetzt) discharge = isPower && power == g_ctx.entladeLeistung;
-                        printf("MAX_DISCHARGE_POWER %u W\n", power);
-                        break;
-                    }
-                    case TAG_EMS_DISCHARGE_START_POWER:{              //103 response for TAG_EMS_DISCHARGE_START_POWER
-                        uint32_t uPower = protocol->getValueAsUInt32(&setting);
-                        printf("DISCHARGE_START_POWER %u W\n", uPower);
-                        break;
-                    }
-                    case TAG_EMS_POWERSAVE_ENABLED: {              //104 response for TAG_EMS_POWERSAVE_ENABLED
-                        if (protocol->getValueAsBool(&setting)){
-                            printf("POWERSAVE_ENABLED\n");
-                        }
-                        break;
-                    }
-                    case TAG_EMS_WEATHER_REGULATED_CHARGE_ENABLED: {//105 resp WEATHER_REGULATED_CHARGE_ENABLED
-                        if (protocol->getValueAsBool(&setting)){
-                            printf("WEATHER_REGULATED_CHARGE_ENABLED\n");
-                        }
-                        break;
-                    }
-                        // ...
-                    default:
-                        // default behaviour
-                        break;
-                }
-            }
-            protocol->destroyValueData(PMData);
-            if (!limits || !charge || !discharge) {
-                fprintf(stderr, "Leistungseinstellung nicht bestätigt.\n");
-                return -1;
-            }
-            break;
+    case TAG_EMS_SET_POWER_SETTINGS:
+    case TAG_EMS_GET_POWER_SETTINGS: {
+        const bool readback = response->tag == TAG_EMS_GET_POWER_SETTINGS;
+        if (response->dataType != RSCP::eTypeContainer) return -1;
+        Tags missing = {TAG_EMS_POWER_LIMITS_USED};
+        if (g_ctx.ladeLeistungGesetzt) missing.insert(TAG_EMS_MAX_CHARGE_POWER);
+        if (g_ctx.entladeLeistungGesetzt) missing.insert(TAG_EMS_MAX_DISCHARGE_POWER);
+        auto settings = protocol->getValueAsContainer(response);
+        bool valid = true;
+        for (const auto& setting : settings) {
+            const uint32_t field = setting.tag & ~ResponseBit;
+            if (field != TAG_EMS_POWER_LIMITS_USED &&
+                !(field == TAG_EMS_MAX_CHARGE_POWER && g_ctx.ladeLeistungGesetzt) &&
+                !(field == TAG_EMS_MAX_DISCHARGE_POWER && g_ctx.entladeLeistungGesetzt)) continue;
 
+            // EMS_RES_* kann einen Status pro Feld enthalten.
+            // Bei Status 0 den wirksamen Wert separat prüfen. Auch alte Echos
+            // bleiben zulässig. validResponse hat die Feldlängen geprüft.
+            const bool resultTag = (setting.tag & ResponseBit) != 0;
+            const bool byteStatus = setting.dataType == RSCP::eTypeChar8 ||
+                                    setting.dataType == RSCP::eTypeUChar8;
+            bool matches = false;
+            if (!readback && (byteStatus || (resultTag && setting.dataType == RSCP::eTypeInt32))) {
+                int code = byteStatus ? protocol->getValueAsChar8(&setting) : protocol->getValueAsInt32(&setting);
+                matches = code == 0;
+                if (matches) powerReadbackNeeded = true;
+                else fprintf(stderr, "Leistungseinstellung 0x%08X: Status %d.\n", setting.tag, code);
+            } else if (field == TAG_EMS_POWER_LIMITS_USED) {
+                matches = setting.dataType == RSCP::eTypeBool &&
+                          protocol->getValueAsBool(&setting) != g_ctx.automatischLeistungEinstellen;
+                if (matches && !g_ctx.automatischLeistungEinstellen) printf("POWER_LIMITS_USED\n");
+            } else {
+                const bool charge = field == TAG_EMS_MAX_CHARGE_POWER;
+                const uint32_t watts = charge ? g_ctx.ladeLeistung : g_ctx.entladeLeistung;
+                matches = (setting.dataType == RSCP::eTypeInt32 || setting.dataType == RSCP::eTypeUInt32) &&
+                          protocol->getValueAsUInt32(&setting) == watts;
+                if (matches) printf("MAX_%s_POWER %u W\n", charge ? "CHARGE" : "DISCHARGE", watts);
+            }
+            if (!missing.erase(field) || !matches) {
+                fprintf(stderr, "Abweichende oder doppelte Quittung 0x%08X (Typ %u).\n",
+                        setting.tag, unsigned(setting.dataType));
+                valid = false;
+            }
+        }
+        protocol->destroyValueData(settings);
+        if (!valid || !missing.empty()) {
+            for (const auto tag : missing) fprintf(stderr, "Fehlendes Leistungsfeld 0x%08X.\n", tag);
+            fprintf(stderr, "Leistungseinstellung nicht bestätigt.\n");
+            return -1;
+        }
+        break;
     }
 
     // History data responses
@@ -1211,6 +1208,7 @@ static bool mainLoop() {
             if (!iAuthenticated) return false;
             continue;
         }
+        if (powerReadbackNeeded) continue;
         // Only a confirmed DCB advances the index. Never resend a control command.
         if (fetchingBlock) ++g_ctx.currentDCBIndex;
         if (g_ctx.needMoreDCBRequests && g_ctx.currentDCBIndex < g_ctx.totalDCBs) continue;

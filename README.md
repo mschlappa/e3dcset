@@ -1,45 +1,36 @@
-# e3dcset für E3/DC S10
+# e3dcset – den Speicher deines E3/DC S10 steuern
 
 [![Build und Offline-Tests](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml/badge.svg)](https://github.com/mschlappa/e3dcset/actions/workflows/build.yml)
 
-Wie voll ist der Speicher? Wie viel Strom liefert die PV-Anlage gerade? Mit `e3dcset` liest du diese Werte im Terminal direkt von deinem S10 über das lokale Netzwerk. Das Programm läuft unter Linux und macOS und liefert auf Wunsch JSON oder CSV.
+Mit `e3dcset` steuerst du den Batteriespeicher deines E3/DC S10. Du kannst die Lade- und Entladeleistung begrenzen, eine Speicherladung anfordern und die Notstromreserve einstellen. Über die Messwerte siehst du, was der Speicher tatsächlich macht.
 
-**[Erste Installation](#schnellstart) · [Bestehende Installation aktualisieren](docs/MIGRATION.md) · [Messwerte finden](docs/TAGS.md) · [Alle Befehle](docs/CLI.md)**
+Die Idee entstand im Winter. Wenn die PV-Anlage zu wenig Strom liefert, möchtest du vielleicht günstige Stunden nutzen, um den Speicher für den Morgen zu laden.
+
+| Was möchtest du erreichen? | Welcher Befehl passt? |
+|---|---|
+| „Morgens sollen möglichst 80 % im Speicher sein.“ | [Mit `-E` die Notstromreserve vorübergehend anheben](#einen-ladestand-anstreben) |
+| „Ich möchte jetzt 1 kWh nachladen.“ | [Mit `-e` eine feste Energiemenge anfordern](#eine-feste-energiemenge-nachladen) |
+| „Das Auto soll beim Laden den Hausspeicher nicht leeren.“ | [Mit `-d` die Entladeleistung begrenzen](#leistungsgrenzen-einstellen) |
+
+Das Kommandozeilenprogramm läuft unter Linux und macOS und spricht über RSCP direkt mit dem S10 im lokalen Netzwerk. Für eigene Skripte gibt es Einzelwerte, JSON und CSV.
+
+**[Installieren und verbinden](#schnellstart) · [Speicher steuern](#speicher-steuern) · [Messwerte und Historie](#messwerte-und-historie) · [Aktualisieren](docs/MIGRATION.md)**
 
 ## Schnellstart
 
-Ziel ist eine Zahl wie `37` für **37 % Batterieladung**. Alle Beispiele auf dieser Seite lesen nur Daten. Die ersten beiden Schritte funktionieren auch ohne S10.
-
-### 1. Herunterladen und bauen
+### 1. Installieren
 
 Öffne ein Terminal. Du brauchst Git, Make und einen C++11-Compiler. Falls etwas fehlt, folge der [Anleitung für Linux und macOS](docs/BUILDING.md).
 
 ```sh
-git clone --depth 1 https://github.com/mschlappa/e3dcset.git
+git clone https://github.com/mschlappa/e3dcset.git
 cd e3dcset
-make
-./e3dcset --check-tags
+make setup
 ```
 
-Erscheint `OK` mit der Anzahl der Tags, ist das Programm gebaut und die Liste der Messwerte lesbar. Ein **Tag** ist ein Name für einen Wert oder eine Funktion des S10.
+`make setup` baut das Programm, prüft die Tag-Liste und legt beides zusammen mit einer Konfigurationsvorlage in `~/.local/share/e3dcset` ab. Dafür brauchst du weder `sudo` noch eine Verbindung zum S10. Existiert der Ordner schon, bricht die Einrichtung ab. Zum [Aktualisieren](docs/MIGRATION.md) gibt es eine eigene Anleitung.
 
-### 2. Privaten Ordner anlegen
-
-Bleib im heruntergeladenen Projektordner. Die folgenden Zeilen kopieren das Programm, die Tag-Liste und eine leere Anmeldevorlage in deinen Benutzerordner. Existiert das Ziel schon, bricht der Kopiervorgang vor dem Überschreiben ab. Nutze dann die [Update-Anleitung](docs/MIGRATION.md).
-
-```sh
-(
-  set -eu
-  umask 077
-  ziel="$HOME/.local/share/e3dcset"
-  mkdir -p "$HOME/.local/share"
-  mkdir "$ziel"
-  cp e3dcset e3dcset.tags "$ziel/"
-  cp e3dcset.config.example "$ziel/e3dcset.config"
-)
-```
-
-### 3. Verbindung einrichten
+### 2. Verbindung einrichten
 
 Dein S10 muss im lokalen Netzwerk erreichbar sein und RSCP-Zugriffe zulassen. Öffne die private Datei mit einem Texteditor, zum Beispiel mit `nano`.
 
@@ -56,19 +47,81 @@ nano e3dcset.config
 | `e3dc_password` | Passwort dieses Benutzers |
 | `aes_password` | Separates RSCP-Passwort der Anlage |
 
-Die Leistungsgrenzen kannst du für die erste Abfrage unverändert lassen. In `nano` speicherst du mit **Strg+O**, **Enter** und beendest mit **Strg+X**. Behalte die Datei für dich. Alternativ kannst du die [Anmeldedaten über Umgebungsvariablen setzen](docs/CONFIGURATION.md).
+Für den Verbindungstest kannst du die Leistungsgrenzen unverändert lassen. In `nano` speicherst du mit **Strg+O**, **Enter** und beendest mit **Strg+X**. Behalte die Datei für dich. Alternativ kannst du die [Anmeldedaten über Umgebungsvariablen setzen](docs/CONFIGURATION.md).
 
-### 4. Ladestand abfragen
+### 3. Ladestand abfragen
+
+Beim ersten Test liest du nur den Ladestand aus. Die Einstellungen am S10 bleiben unverändert.
 
 ```sh
 ./e3dcset -r EMS_BAT_SOC -q
 ```
 
-`-r` fragt den angegebenen Tag ab. `-q` gibt nur den Wert aus. Erscheint eine Zahl zwischen 0 und 100, funktioniert die Verbindung.
+Ein **Tag** ist der Name eines Messwerts oder einer Funktion des S10. Mit `-r EMS_BAT_SOC` fragst du den Ladestand in Prozent ab. `-q` gibt nur den Wert aus. Erscheint eine Zahl zwischen 0 und 100, funktioniert die Verbindung.
 
 **Keine Zahl erhalten?** Prüfe zuerst mit `pwd`, ob du im Ordner `$HOME/.local/share/e3dcset` bist. Bei einem Verbindungsfehler prüfe Adresse und Port, bei einem Anmeldefehler beide Passwörter. [Weitere Fehler beheben](docs/CLI.md#rückgabe-und-fehlersuche)
 
-## Weitere Abfragen
+## Speicher steuern
+
+**Die Stellbefehle ändern Einstellungen am S10 und können Netzstrombezug auslösen.** Prüfe zuerst die [Grenzwerte deiner Konfiguration](docs/CONFIGURATION.md) und notiere die bisherigen Einstellungen. Die Beispiele sind einzelne Aktionen. Wähle nur die aus, die du ausführen möchtest.
+
+### Einen Ladestand anstreben
+
+Bei einem Speicher mit 10 kWh fehlen von 30 auf 80 % rechnerisch 5 kWh, von 60 auf 80 % nur 2 kWh. Mit **`-E` (großes E)** gibst du in beiden Fällen dieselbe Notstromreserve vor. Liegt der Ladestand darunter, kann das S10 aus dem Netz nachladen. So musst du die fehlende Energiemenge abends nicht neu ausrechnen.
+
+**Beispiel für 10.000 Wh nutzbare Kapazität** und eine bisherige Reserve von 4.000 Wh. Für 80 % Ladestand (SOC) ergeben sich rechnerisch 8.000 Wh. Passe beide Werte an deine Anlage an.
+
+| Zeitpunkt | Aktion | Befehl |
+|---|---|---|
+| Vorher | Aktuelle Reserve abfragen und notieren | `./e3dcset -r EP_REQ_EP_RESERVE -j` |
+| Zu Beginn der günstigen Stunden | Reserve auf 8.000 Wh anheben | `./e3dcset -E 8000` |
+| Währenddessen | Ladestand in Prozent prüfen | `./e3dcset -r EMS_BAT_SOC -q` |
+| Am Ende | Die zuvor notierte Reserve wiederherstellen, hier 4.000 Wh | `./e3dcset -E 4000` |
+
+`-E` setzt eine Reserve in **Wh**. Sie ist keine Ladeobergrenze und garantiert weder einen sofortigen Ladestart noch exakt 80 %. Das S10 entscheidet, wann es nachlädt. Die Rückstellung musst du selbst oder über eine Zeitsteuerung auslösen. `-a` allein setzt die Reserve nicht zurück.
+
+### Eine feste Energiemenge nachladen
+
+Mit **`-e` (kleines e)** forderst du eine zusätzliche Energiemenge an. Der erreichte Ladestand hängt davon ab, wie voll der Speicher vorher war.
+
+Die Energiemenge gibst du in **Wattstunden (Wh)** an. 1.000 Wh entsprechen 1 kWh.
+
+| Ich möchte … | Befehl |
+|---|---|
+| eine manuelle Ladung von 1 kWh anfordern | `./e3dcset -e 1000` |
+| die manuelle Ladung stoppen | `./e3dcset -e 0` |
+| die manuelle Ladung stoppen und zur Leistungsautomatik zurückkehren | `./e3dcset -a -e 0` |
+
+Du kannst Menge und Leistung kombinieren. Mit `./e3dcset -c 2400 -d 0 -e 1000` forderst du 1 kWh an, begrenzt die Ladeleistung auf 2.400 W und setzt die Entladegrenze auf 0 W. Plane auch die Rückkehr zur gewünschten Leistungsregelung ein.
+
+### Leistungsgrenzen einstellen
+
+Die Leistung in **Watt (W)** gibt an, wie schnell der Speicher laden oder entladen darf.
+
+| Ich möchte … | Befehl |
+|---|---|
+| die aktuellen Leistungsgrenzen ansehen | `./e3dcset -r EMS_GET_POWER_SETTINGS -j` |
+| die Ladeleistung auf höchstens 2.400 W begrenzen | `./e3dcset -c 2400` |
+| das Entladen vorübergehend unterbinden, etwa während das Auto lädt | `./e3dcset -d 0` |
+| die Leistungsregelung wieder dem S10 überlassen | `./e3dcset -a` |
+
+Eine Leistungsgrenze allein startet keine Ladung. Mit `-a` aktivierst du die Automatik. Wer zuvor eigene Grenzen verwendet hat, muss diese bei Bedarf wieder setzen.
+
+Wenn du zugleich das Auto lädst, kannst du mit `./e3dcset -d 0 -E 8000` die Entladung sperren und die Reserve anheben. War vorher die Automatik aktiv und die Reserve auf 4.000 Wh eingestellt, stellt `./e3dcset -a -E 4000` diesen Zustand wieder her. [Zulässige Kombinationen und Grenzwerte](docs/CLI.md#einstellungen-ändern)
+
+### Lädt der Speicher tatsächlich?
+
+Mit dieser Leseabfrage siehst du die aktuelle Batterieleistung in Watt.
+
+```sh
+./e3dcset -r EMS_POWER_BAT -q
+```
+
+Ein positiver Wert bedeutet Laden, ein negativer Entladen. Bei 0 W meldet der S10 gerade keinen Leistungsfluss. Über den Ladestand (`-r EMS_BAT_SOC -q`) kannst du die Entwicklung über längere Zeit verfolgen.
+
+Bei einer fehlenden Bestätigung kann ein Teil des Auftrags bereits wirksam sein. Prüfe den Zustand vor einer Wiederholung. [Stellbefehle in Skripten verwenden](docs/SCRIPTS.md#stellbefehle-automatisieren)
+
+## Messwerte und Historie
 
 Starte die Befehle aus dem privaten Ordner. In einem neuen Terminal wechselst du mit `cd "$HOME/.local/share/e3dcset"` dorthin.
 
@@ -85,5 +138,5 @@ Starte die Befehle aus dem privaten Ordner. In einem neuen Terminal wechselst du
 
 - [Tags und Kanäle](docs/TAGS.md) erklärt eigene Messwerte, Zellblöcke, PV-Strings und Phasen.
 - [Skripte, JSON und CSV](docs/SCRIPTS.md) zeigt, wie du Ergebnisse und Fehler verarbeitest.
-- [Befehlsreferenz](docs/CLI.md) beschreibt alle Optionen. **[Stellbefehle](docs/CLI.md#einstellungen-ändern) verändern Geräteeinstellungen.** Prüfe vor dem ersten Einsatz die Grenzen deiner Anlage.
+- [Befehlsreferenz](docs/CLI.md) beschreibt alle Optionen und enthält Hinweise zur Fehlersuche.
 - [Build und Tests](docs/BUILDING.md) · [Architektur](docs/ARCHITECTURE.md) · [Versionshistorie](docs/CHANGELOG.md)

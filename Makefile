@@ -5,11 +5,20 @@ COMMON = ReadQuery.cpp TagFile.cpp e3dcset.cpp JsonOutput.cpp Input.cpp RscpProt
 HEADERS = ReadQuery.h TagFile.h JsonOutput.h Input.h RscpProtocol.h RscpTypes.h RscpTags.h AES.h SocketConnection.h
 SANITIZE = -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
 
-.PHONY: all clean test sanitize test-energylink
+.PHONY: all setup clean test sanitize test-energylink
 all: e3dcset
 
 e3dcset: $(COMMON) SocketConnection.cpp $(HEADERS)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(COMMON) SocketConnection.cpp $(LDFLAGS) $(LDLIBS) -o $@
+
+# First installation only. mkdir refuses an existing installation.
+SETUP_DIR = $(HOME)/.local/share/e3dcset
+setup: e3dcset e3dcset.tags e3dcset.config.example
+	./e3dcset --check-tags
+	mkdir -p "$(HOME)/.local/share"
+	mkdir -m 700 "$(SETUP_DIR)"
+	cp e3dcset e3dcset.tags "$(SETUP_DIR)/"
+	install -m 600 e3dcset.config.example "$(SETUP_DIR)/e3dcset.config"
 
 $(BUILD):
 	mkdir -p $@

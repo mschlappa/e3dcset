@@ -298,7 +298,7 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.appendValue(&child, TAG_EMS_POWER_LIMITS_USED, mode == "ack-inverted" ? !limitsActive : limitsActive);
         protocol.appendValue(&child, TAG_EMS_MAX_CHARGE_POWER, chargeWatts);
         if (mode != "ack-incomplete")
-            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, dischargeWatts + (mode == "ack-mismatch"));
+            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, dischargeWatts + (mode == "ack-mismatch" || mode == "ack-clamped"));
         protocol.appendValue(&root, child);
         protocol.destroyValueData(child);
     } else if (tag == TAG_EMS_REQ_START_MANUAL_CHARGE || tag == TAG_EMS_REQ_SET_POWER_SETTINGS ||
@@ -338,7 +338,15 @@ int SocketSendData(int, const unsigned char *data, int length) {
                         if (field == TAG_EMS_POWER_LIMITS_USED && mode == "ack-no-limits") continue;
                         const uint32_t result = field | 0x00800000u;
                         if (mode == "ack-duplicate") protocol.appendValue(&child, result, int8_t(-1));
-                        protocol.appendValue(&child, result, int8_t(mode == "ack-rejected" ? -1 : mode == "ack-clamped"));
+                        if (mode == "ack-s10" || mode == "ack-clamped") {
+                            if (field == TAG_EMS_POWER_LIMITS_USED)
+                                protocol.appendValue(&child, field, false);
+                            else
+                                protocol.appendValue(&child, result, int8_t(1));
+                        } else {
+                            protocol.appendValue(&child, result, int8_t(mode == "ack-rejected" ? -1 :
+                                                                       mode == "ack-unknown" ? 2 : 0));
+                        }
                         continue;
                     }
                     if (mode == "empty-power") continue;

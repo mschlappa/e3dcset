@@ -321,6 +321,12 @@ class Offline(unittest.TestCase):
                 self.assertEqual(log.count("RESERVE "), 1)
                 self.assertEqual(log.count("SEND 0100008B"), 1)
 
+    def test_discharge_status_one(self):
+        log = self.cli("-d 0 -E 10000", "ack-s10").stderr
+        self.assertEqual(log.count("SEND 0100008C"), 1)
+        self.assertEqual(log.count("RESERVE "), 1)
+        self.assertEqual(log.count("SEND 0100008B"), 1)
+
     def test_power_status_readback(self):
         for args in ("-a -E 4000", "-d 0 -E 10000", "-c 2400 -d 1300 -e 5000"):
             with self.subTest(args=args):
@@ -328,12 +334,12 @@ class Offline(unittest.TestCase):
                 self.assertEqual(log.count("SEND "), 3)
                 self.assertEqual(log.count("SEND 0100008B"), 1)
                 self.assertEqual(log.count("RESERVE "), int("-E" in args))
-        for mode in ("rejected", "clamped", "duplicate", "no-limits", "inverted", "mismatch", "incomplete"):
+        for mode in ("rejected", "unknown", "clamped", "duplicate", "no-limits", "inverted", "mismatch", "incomplete"):
             with self.subTest(mode=mode):
                 log = self.cli("-d 0 -E 10000", "ack-" + mode, 1).stderr
                 self.assertEqual(log.count("SEND 0100008C"), 1)
                 self.assertEqual(log.count("RESERVE "), 1)
-                self.assertEqual(log.count("SEND 0100008B"), int(mode in ("inverted", "mismatch", "incomplete")))
+                self.assertEqual(log.count("SEND 0100008B"), int(mode in ("clamped", "inverted", "mismatch", "incomplete")))
 
     def test_script_output(self):
         cfg = CONFIG.replace("debug = 0", "debug = 1")

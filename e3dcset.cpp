@@ -705,7 +705,9 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
             bool matches = false;
             if (!readback && (byteStatus || (resultTag && setting.dataType == RSCP::eTypeInt32))) {
                 int code = byteStatus ? protocol->getValueAsChar8(&setting) : protocol->getValueAsInt32(&setting);
-                matches = code == 0;
+                // Das S10 liefert bei -d 0 auch Status 1. Erst das verzögerte
+                // GET entscheidet, ob die angeforderte Grenze wirklich gilt.
+                matches = code == 0 || (resultTag && code == 1);
                 if (!matches) fprintf(stderr, "Leistungseinstellung 0x%08X: Status %d.\n", setting.tag, code);
             } else if (field == TAG_EMS_POWER_LIMITS_USED) {
                 matches = setting.dataType == RSCP::eTypeBool &&

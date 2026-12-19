@@ -363,6 +363,15 @@ class Offline(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(self.cli("-m 0", mode, 1).stderr.count("SEND "), 3)
 
+    def test_optional_interval_share(self):
+        for fmt in ("-j", "--raw-unix", ""):
+            with self.subTest(fmt=fmt):
+                args = "-H day -D 2026-03-19 " + fmt
+                self.assertEqual(self.cli(args, "history-missing-share").stdout,
+                                 self.cli(args, "history").stdout)
+                for mode in ("history-invalid-energy", "history-invalid-sum", "history-infinite-share"):
+                    self.assertFalse(self.cli(args, mode, 1).stdout)
+
     def test_history_bounds(self):
         r = self.cli("-H day -D 2026-03-29 --raw", "excess", 1)
         self.assertNotIn("1774822500,", r.stdout)

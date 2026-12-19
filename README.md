@@ -69,8 +69,9 @@ Ein **Tag** ist der Name eines Messwerts oder einer Funktion des S10. Mit `-r EM
 
 Bei einem Speicher mit 10 kWh fehlen von 30 auf 80 % rechnerisch 5 kWh, von 60 auf 80 % nur 2 kWh. Mit **`-E` (großes E)** gibst du in beiden Fällen dieselbe Notstromreserve vor. Liegt der Ladestand darunter, kann das S10 aus dem Netz nachladen. So musst du die fehlende Energiemenge abends nicht neu ausrechnen.
 
-> [!IMPORTANT]
-> **Setze die Notstromreserve nach dem Laden mit `-E` wieder auf deinen regulären Wert zurück.**
+> **Wichtig**
+>
+> Setze die Notstromreserve nach dem Laden mit `-E` wieder auf deinen regulären Wert zurück.
 >
 > Sobald der gewünschte Ladestand erreicht ist oder das Ladezeitfenster endet, führst du den zweiten `-E`-Befehl selbst oder per Zeitsteuerung aus. Sonst bleibt die erhöhte Reserve aktiv und du kannst weniger Speicherenergie für den Hausverbrauch nutzen. `-a` allein setzt die Reserve nicht zurück.
 

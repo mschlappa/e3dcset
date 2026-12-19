@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <cstring>
 
 namespace {
@@ -372,14 +373,14 @@ int SocketSendData(int, const unsigned char *data, int length) {
             protocol.appendValue(&root, child);
             protocol.destroyValueData(child);
         }
-    } else if (mode == "history" || mode == "history-error" || mode == "excess" || mode == "double-history" || mode == "boundary") {
+    } else if (mode == "history" || mode.find("history-") == 0 || mode == "excess" || mode == "double-history" || mode == "boundary") {
         auto params = protocol.getValueAsContainer(&request.data[0]);
         assert(params.at(2).tag == TAG_DB_REQ_HISTORY_TIME_SPAN);
         fprintf(stderr, "SPAN %u\n", protocol.getValueAsUInt32(&params[2]));
         uint32_t span = protocol.getValueAsUInt32(&params[2]);
         protocol.destroyValueData(params);
         protocol.createContainerValue(&child, tag | 0x00800000u);
-        if (mode == "history") {
+        if (mode == "history" || mode.find("history-") == 0) {
             SRscpValue sum = {};
             protocol.createContainerValue(&sum, TAG_DB_SUM_CONTAINER);
             protocol.appendValue(&sum, TAG_DB_DC_POWER, 3756.f);
@@ -389,12 +390,20 @@ int SocketSendData(int, const unsigned char *data, int length) {
             protocol.appendValue(&sum, TAG_DB_GRID_POWER_IN, 136.f);
             protocol.appendValue(&sum, TAG_DB_CONSUMPTION, 28176.f);
             protocol.appendValue(&sum, TAG_DB_AUTARKY, 3.85f);
+            if (mode == "history-invalid-sum")
+                protocol.appendValue(&sum, TAG_DB_CONSUMED_PRODUCTION, std::numeric_limits<float>::quiet_NaN());
             protocol.appendValue(&child, sum);
             protocol.destroyValueData(sum);
         }
         SRscpValue value = {};
         protocol.createContainerValue(&value, TAG_DB_VALUE_CONTAINER);
-        if (mode == "history-error")
+        if (mode == "history-missing-share")
+            protocol.appendValue(&value, TAG_DB_CONSUMED_PRODUCTION, std::numeric_limits<float>::quiet_NaN());
+        if (mode == "history-infinite-share")
+            protocol.appendValue(&value, TAG_DB_CONSUMED_PRODUCTION, std::numeric_limits<float>::infinity());
+        if (mode == "history-invalid-energy")
+            protocol.appendValue(&value, TAG_DB_DC_POWER, std::numeric_limits<float>::quiet_NaN());
+        else if (mode == "history-error")
             protocol.appendErrorValue(&value, TAG_DB_DC_POWER, RSCP_ERR_NOT_AVAILABLE);
         else
             protocol.appendValue(&value, TAG_DB_DC_POWER, 120.0f);

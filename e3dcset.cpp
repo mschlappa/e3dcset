@@ -445,6 +445,11 @@ static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsig
     if (protocol.parseData(value.data, value.length, children) < 0) return false;
     bool valid = true;
     for (const auto& child : children) {
+        // Das S10 liefert bei einzelnen Intervallen NaN für den nicht
+        // ausgegebenen Eigenverbrauchsanteil. Energiewerte bleiben strikt.
+        if (g_ctx.historieAbfrage && depth == 1 && value.tag == TAG_DB_VALUE_CONTAINER &&
+            child.tag == TAG_DB_CONSUMED_PRODUCTION && child.dataType == RSCP::eTypeFloat32 &&
+            child.length == sizeof(float) && std::isnan(protocol.getValueAsFloat32(&child))) continue;
         if (!validResponse(protocol, child, depth + 1, specs)) {
             valid = false;
             break;

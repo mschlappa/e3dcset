@@ -292,19 +292,25 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.appendValue(&root, child);
     } else if (tag == TAG_EMS_REQ_BAT_SOC) {
         protocol.appendValue(&root, TAG_EMS_BAT_SOC, uint8_t(37));
-    } else if (tag == TAG_EMS_REQ_GET_POWER_SETTINGS && calls == 3) {
-        assert(calls == 3 && request.data.size() == 1);
+    } else if (tag == TAG_EMS_REQ_GET_POWER_SETTINGS && calls >= 3) {
+        assert(request.data.size() == 1);
         assert(request.data[0].dataType == RSCP::eTypeNone);
         protocol.createContainerValue(&child, TAG_EMS_GET_POWER_SETTINGS);
-        protocol.appendValue(&child, TAG_EMS_POWER_LIMITS_USED, mode == "ack-inverted" ? !limitsActive : limitsActive);
+        const bool stale = mode == "ack-inverted" || (mode == "ack-late" && calls < 5) ||
+                           (mode == "ack-closed" && calls == 3);
+        protocol.appendValue(&child, TAG_EMS_POWER_LIMITS_USED, stale ? !limitsActive : limitsActive);
         protocol.appendValue(&child, TAG_EMS_MAX_CHARGE_POWER, chargeWatts);
-        if (mode != "ack-incomplete")
-            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, dischargeWatts + (mode == "ack-mismatch" || mode == "ack-clamped"));
+        if (mode == "ack-invalid")
+            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, true);
+        else if (mode != "ack-incomplete")
+            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, dischargeWatts + (mode == "ack-mismatch" || mode == "ack-clamped" ||
+                (mode == "ack-late-watts" && calls == 3)));
         protocol.appendValue(&root, child);
         protocol.destroyValueData(child);
     } else if (tag == TAG_EMS_REQ_START_MANUAL_CHARGE || tag == TAG_EMS_REQ_SET_POWER_SETTINGS ||
                tag == TAG_EP_REQ_SET_EP_RESERVE) {
         for (auto& command : request.data) {
+            fprintf(stderr, "CONTROL %08X\n", command.tag);
             if (command.tag == TAG_EMS_REQ_START_MANUAL_CHARGE) {
                 protocol.appendValue(&root, TAG_EMS_START_MANUAL_CHARGE, mode != "rejected");
                 continue;
@@ -432,6 +438,7 @@ int SocketSendData(int, const unsigned char *data, int length) {
 }
 
 int SocketRecvData(int, unsigned char *buffer, int length) {
+    if (mode == "ack-closed" && calls == 4) return 0;
     if (reply.empty()) {
         if (mode == "closed") return 0;
         errno = mode == "recv-error" ? EIO : EAGAIN;

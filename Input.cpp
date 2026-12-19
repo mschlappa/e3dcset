@@ -110,15 +110,22 @@ static void prepareHistory(CommandContext& ctx) {
     exit(help ? EXIT_SUCCESS : EXIT_FAILURE);
 }
 
-static uint32_t number(const char* value, uint32_t limit = UINT32_MAX, bool allowHex = false) {
+// Nur feste Schlüsselnamen aus dem Programm ausgeben, nie Inhalte der Datei.
+[[noreturn]] static void fieldError(const char* key, const char* reason) {
+    if (!key) invalid(reason);
+    invalid((std::string(key) + ": " + reason).c_str());
+}
+
+static uint32_t number(const char* value, uint32_t limit = UINT32_MAX, bool allowHex = false,
+                       const char* key = nullptr) {
     const bool hex = allowHex && !strncasecmp(value, "0x", 2);
     if (hex) value += 2;
     const char* digits = hex ? "0123456789abcdefABCDEF" : "0123456789";
-    if (!*value || value[strspn(value, digits)]) invalid("Ungültige Ganzzahl");
+    if (!*value || value[strspn(value, digits)]) fieldError(key, "Ungültige Ganzzahl");
     errno = 0;
     char* end;
     unsigned long n = strtoul(value, &end, hex ? 16 : 10);
-    if (errno || *end || n > limit) invalid("Ganzzahl außerhalb des Wertebereichs");
+    if (errno || *end || n > limit) fieldError(key, "Ganzzahl außerhalb des Wertebereichs");
     return uint32_t(n);
 }
 
@@ -138,8 +145,8 @@ static std::string trim(const std::string& text) {
 }
 
 template<size_t N>
-static void copySetting(char (&target)[N], const std::string& value) {
-    if (value.empty() || value.size() >= N) invalid("Konfigurationswert leer oder zu lang");
+static void copySetting(char (&target)[N], const char* key, const std::string& value) {
+    if (value.empty() || value.size() >= N) fieldError(key, "Konfigurationswert leer oder zu lang");
     memcpy(target, value.c_str(), value.size() + 1);
 }
 
@@ -159,30 +166,36 @@ void readConfig(const CommandContext& ctx, Config& cfg, bool& debug) {
         settings[key] = trim(line.substr(pos + 1));
     }
     if (input.bad()) invalid("Lesefehler in der Konfiguration");
-    copySetting(cfg.server_ip, settings["server_ip"]);
+    const auto integer = [&](const char* key, uint32_t limit) {
+        return number(settings[key].c_str(), limit, false, key);
+    };
+    copySetting(cfg.server_ip, "server_ip", settings["server_ip"]);
     in_addr addr;
-    if (inet_pton(AF_INET, cfg.server_ip, &addr) != 1) invalid("Ungültige IPv4-Adresse");
-    cfg.server_port = number(settings["server_port"].c_str(), 65535);
-    if (!cfg.server_port) invalid("Port muss zwischen 1 und 65535 liegen");
+    if (inet_pton(AF_INET, cfg.server_ip, &addr) != 1) fieldError("server_ip", "Ungültige IPv4-Adresse");
+    cfg.server_port = integer("server_port", 65535);
+    if (!cfg.server_port) fieldError("server_port", "Port muss zwischen 1 und 65535 liegen");
     // Keep v3 precedence per field. Empty variables fall back to the file.
     const auto credential = [&](const char* key, const char* variable) -> std::string {
         const char* value = std::getenv(variable);
         return value && *value ? std::string(value) : settings[key];
     };
-    copySetting(cfg.e3dc_user, credential("e3dc_user", "E3DC_USER"));
-    copySetting(cfg.e3dc_password, credential("e3dc_password", "E3DC_PASSWORD"));
-    copySetting(cfg.aes_password, credential("aes_password", "E3DC_AES_PASSWORD"));
-    if (settings.count("debug")) debug = number(settings["debug"].c_str(), 1);
+    copySetting(cfg.e3dc_user, "e3dc_user", credential("e3dc_user", "E3DC_USER"));
+    copySetting(cfg.e3dc_password, "e3dc_password", credential("e3dc_password", "E3DC_PASSWORD"));
+    copySetting(cfg.aes_password, "aes_password", credential("aes_password", "E3DC_AES_PASSWORD"));
+    if (settings.count("debug")) debug = integer("debug", 1);
+    if (ctx.setEPReserve && settings.count("MAX_RESERVE") &&
+        double(ctx.epReserveWh) > integer("MAX_RESERVE", UINT32_MAX))
+        invalid("[-E Wh] überschreitet MAX_RESERVE");
     if (ctx.ladeLeistungGesetzt || ctx.entladeLeistungGesetzt ||
         settings.count("MIN_LEISTUNG") || settings.count("MAX_LEISTUNG")) {
-        cfg.MIN_LEISTUNG = number(settings["MIN_LEISTUNG"].c_str());
-        cfg.MAX_LEISTUNG = number(settings["MAX_LEISTUNG"].c_str());
-        if (cfg.MIN_LEISTUNG > cfg.MAX_LEISTUNG) invalid("Leistungsgrenzen vertauscht");
+        cfg.MIN_LEISTUNG = integer("MIN_LEISTUNG", UINT32_MAX);
+        cfg.MAX_LEISTUNG = integer("MAX_LEISTUNG", UINT32_MAX);
+        if (cfg.MIN_LEISTUNG > cfg.MAX_LEISTUNG) invalid("MIN_LEISTUNG größer als MAX_LEISTUNG");
     }
     if (ctx.manuelleSpeicherladung || settings.count("MIN_LADUNGSMENGE") || settings.count("MAX_LADUNGSMENGE")) {
-        cfg.MIN_LADUNGSMENGE = number(settings["MIN_LADUNGSMENGE"].c_str());
-        cfg.MAX_LADUNGSMENGE = number(settings["MAX_LADUNGSMENGE"].c_str());
-        if (cfg.MIN_LADUNGSMENGE > cfg.MAX_LADUNGSMENGE) invalid("Ladungsgrenzen vertauscht");
+        cfg.MIN_LADUNGSMENGE = integer("MIN_LADUNGSMENGE", UINT32_MAX);
+        cfg.MAX_LADUNGSMENGE = integer("MAX_LADUNGSMENGE", UINT32_MAX);
+        if (cfg.MIN_LADUNGSMENGE > cfg.MAX_LADUNGSMENGE) invalid("MIN_LADUNGSMENGE größer als MAX_LADUNGSMENGE");
     }
 }
 

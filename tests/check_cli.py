@@ -300,7 +300,7 @@ class Offline(unittest.TestCase):
                            ("-c 0","power-error"), ("-c 0","timeout")]:
             with self.subTest(mode=mode):
                 self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "),
-                                 3 if mode == "different" and not args.startswith("-E") else 2)
+                                 5 if mode == "different" and not args.startswith("-E") else 2)
 
     def test_acknowledgements(self):
         for args in ["-a", "-d 1", "-c 2400 -d 1 -e 5000", "-E 2600.5", "-E 0"]:
@@ -311,7 +311,7 @@ class Offline(unittest.TestCase):
                            ("-e 1","timeout"), ("-c 1","wrong-tag"), ("-c 2","empty-power")]:
             with self.subTest(args=args, mode=mode):
                 self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "),
-                                 3 if mode == "different" and not args.startswith("-E") else 2)
+                                 5 if mode == "different" and not args.startswith("-E") else 2)
 
     def test_previous_values_in_set_response(self):
         for args in ("-a -E 4000", "-d 0 -E 10000"):
@@ -334,12 +334,56 @@ class Offline(unittest.TestCase):
                 self.assertEqual(log.count("SEND "), 3)
                 self.assertEqual(log.count("SEND 0100008B"), 1)
                 self.assertEqual(log.count("RESERVE "), int("-E" in args))
-        for mode in ("rejected", "unknown", "clamped", "duplicate", "no-limits", "inverted", "mismatch", "incomplete"):
+        for mode in ("rejected", "unknown", "clamped", "duplicate", "no-limits", "inverted", "mismatch", "incomplete", "invalid"):
             with self.subTest(mode=mode):
                 log = self.cli("-d 0 -E 10000", "ack-" + mode, 1).stderr
                 self.assertEqual(log.count("SEND 0100008C"), 1)
                 self.assertEqual(log.count("RESERVE "), 1)
-                self.assertEqual(log.count("SEND 0100008B"), int(mode in ("clamped", "inverted", "mismatch", "incomplete")))
+                reads = {"clamped": 3, "inverted": 3, "mismatch": 3, "incomplete": 1, "invalid": 1}
+                self.assertEqual(log.count("SEND 0100008B"), reads.get(mode, 0))
+
+    def test_delayed_readback(self):
+        for args, mode, reads in [("-d 0 -E 10000", "ack-late-watts", 2),
+                                  ("-a -E 4000", "ack-late", 3),
+                                  ("-c 2400 -d 0 -e 1000", "ack-late", 3)]:
+            with self.subTest(args=args):
+                result = self.cli(args, mode)
+                self.assertEqual(result.stderr.count("CONTROL 0100008C"), 1)
+                self.assertEqual(result.stderr.count("CONTROL 0100008F"), int("-e" in args))
+                self.assertEqual(result.stderr.count("SEND 0100008B"), reads)
+                self.assertEqual(result.stderr.count("RESERVE "), int("-E" in args))
+                self.assertEqual(result.stdout, self.cli(args, "ack-ok").stdout)
+        failed = self.cli("-d 0 -E 10000", "ack-closed", 1)
+        self.assertIn("Verbindung geschlossen", failed.stderr)
+        self.assertEqual(failed.stderr.count("SEND 0100008C"), 1)
+        self.assertEqual(failed.stderr.count("SEND 0100008B"), 2)
+        self.assertNotIn("MAX_DISCHARGE_POWER", failed.stdout)
+
+    def test_max_reserve(self):
+        self.cli("-E 10000")
+        self.cli("-E 0", config=CONFIG + "MAX_RESERVE = 0\n")
+        cfg = CONFIG + "MAX_RESERVE = 10000\n"
+        self.cli("-E 10000", config=cfg)
+        self.cli("-E 9999.5", config=cfg)
+        for args in ("-E 10000.5", "-a -E 80000", "-d 0 -E 10001"):
+            result = self.cli(args, expected=1, config=cfg)
+            self.assertIn("MAX_RESERVE", result.stderr)
+            self.assertNotIn("CONNECT", result.stderr)
+        for value in ("", "-1", "12.5", "4294967296", "invalid"):
+            bad = CONFIG + "MAX_RESERVE = " + value + "\n"
+            result = self.cli("-E 0", expected=1, config=bad)
+            self.assertIn("MAX_RESERVE", result.stderr)
+            self.assertNotIn("CONNECT", result.stderr)
+            self.cli("-r EMS_BAT_SOC -q", config=bad)
+
+    def test_config_error_names(self):
+        for key in ("server_port", "server_ip", "e3dc_user", "e3dc_password", "aes_password", "MAX_LEISTUNG"):
+            for value in ("", "private" * 25):
+                cfg = re.sub(r"(?m)^" + key + r" = .*", key + " = " + value, CONFIG)
+                result = self.cli("-c 0", config=cfg, expected=1)
+                self.assertIn(key, result.stderr)
+                self.assertNotIn("private", result.stderr)
+                self.assertNotIn("CONNECT", result.stderr)
 
     def test_script_output(self):
         cfg = CONFIG.replace("debug = 0", "debug = 1")

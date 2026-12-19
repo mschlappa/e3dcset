@@ -2,9 +2,16 @@
 
 [Übersicht](../README.md) · [Migrationsanleitung](MIGRATION.md)
 
-## 4.0.0 in Vorbereitung · 18. Dezember 2026
+## 4.0.0 · 19. Dezember 2026
 
-Der Versionsvorschlag berücksichtigt die geänderte Projektstruktur, die private Konfigurationsdatei und die strengere Fehlerbehandlung. Die letzte getaggte Version ist [v3.0.0](https://github.com/mschlappa/e3dcset/tree/v3.0.0).
+Beim Umstieg von [v3.0.0](https://github.com/mschlappa/e3dcset/tree/v3.0.0) gelten die [Hinweise zur Migration](MIGRATION.md).
+
+### Einrichtung und Fehlerbehandlung
+
+- `make setup` erstellt eine private Erstinstallation. Ein bestehender Zielordner bleibt unangetastet.
+- Die optionale Einstellung [`MAX_RESERVE`](CONFIGURATION.md#tippfehler-bei-der-notstromreserve-abfangen) begrenzt `-E` in Wh. Bestehende Dateien brauchen keinen neuen Eintrag.
+- Bei verzögerter Übernahme der Leistungsgrenzen prüft e3dcset den Zustand bis zu dreimal. Stellbefehle werden dabei einmal gesendet.
+- Fehler bei Feldwerten nennen den betroffenen Konfigurationsschlüssel. Bei unterbrochenem Empfang bleibt das bisherige Zeitlimit bestehen. Die Ausgabe von Millisekunden-Zeitstempeln prüft die Umwandlung in Ortszeit.
 
 ### Vor dem Update
 

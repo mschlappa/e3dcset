@@ -311,6 +311,20 @@ class Offline(unittest.TestCase):
             with self.subTest(args=args, mode=mode):
                 self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "), 2)
 
+    def test_power_status_readback(self):
+        for args in ("-a -E 4000", "-d 0 -E 10000", "-c 2400 -d 1300 -e 5000"):
+            with self.subTest(args=args):
+                log = self.cli(args, "ack-ok").stderr
+                self.assertEqual(log.count("SEND "), 3)
+                self.assertEqual(log.count("SEND 0100008B"), 1)
+                self.assertEqual(log.count("RESERVE "), int("-E" in args))
+        for mode in ("rejected", "clamped", "duplicate", "no-limits", "inverted", "mismatch", "incomplete"):
+            with self.subTest(mode=mode):
+                log = self.cli("-d 0 -E 10000", "ack-" + mode, 1).stderr
+                self.assertEqual(log.count("SEND 0100008C"), 1)
+                self.assertEqual(log.count("RESERVE "), 1)
+                self.assertEqual(log.count("SEND 0100008B"), int(mode in ("inverted", "mismatch", "incomplete")))
+
     def test_script_output(self):
         cfg = CONFIG.replace("debug = 0", "debug = 1")
         for tag in ["ems_power_pv", "0x01000001", "16777217"]:

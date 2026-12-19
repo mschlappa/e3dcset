@@ -17,6 +17,8 @@ unsigned char inIV[32], outIV[32];
 std::vector<uint8_t> reply;
 std::string mode;
 int calls = 0;
+bool limitsActive = false;
+int32_t chargeWatts = 3000, dischargeWatts = 3000;
 
 void respond(SRscpValue &root) {
     SRscpFrameBuffer frame = {};
@@ -289,6 +291,16 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.appendValue(&root, child);
     } else if (tag == TAG_EMS_REQ_BAT_SOC) {
         protocol.appendValue(&root, TAG_EMS_BAT_SOC, uint8_t(37));
+    } else if (tag == TAG_EMS_REQ_GET_POWER_SETTINGS && mode.find("ack-") == 0) {
+        assert(calls == 3 && request.data.size() == 1);
+        assert(request.data[0].dataType == RSCP::eTypeNone);
+        protocol.createContainerValue(&child, TAG_EMS_GET_POWER_SETTINGS);
+        protocol.appendValue(&child, TAG_EMS_POWER_LIMITS_USED, mode == "ack-inverted" ? !limitsActive : limitsActive);
+        protocol.appendValue(&child, TAG_EMS_MAX_CHARGE_POWER, chargeWatts);
+        if (mode != "ack-incomplete")
+            protocol.appendValue(&child, TAG_EMS_MAX_DISCHARGE_POWER, dischargeWatts + (mode == "ack-mismatch"));
+        protocol.appendValue(&root, child);
+        protocol.destroyValueData(child);
     } else if (tag == TAG_EMS_REQ_START_MANUAL_CHARGE || tag == TAG_EMS_REQ_SET_POWER_SETTINGS ||
                tag == TAG_EP_REQ_SET_EP_RESERVE) {
         for (auto& command : request.data) {
@@ -319,6 +331,16 @@ int SocketSendData(int, const unsigned char *data, int length) {
                 auto settings = protocol.getValueAsContainer(&command);
                 for (auto& item : settings) {
                     const uint32_t field = item.tag;
+                    if (mode.find("ack-") == 0) {
+                        if (field == TAG_EMS_POWER_LIMITS_USED) limitsActive = protocol.getValueAsBool(&item);
+                        if (field == TAG_EMS_MAX_CHARGE_POWER) chargeWatts = protocol.getValueAsUInt32(&item);
+                        if (field == TAG_EMS_MAX_DISCHARGE_POWER) dischargeWatts = protocol.getValueAsUInt32(&item);
+                        if (field == TAG_EMS_POWER_LIMITS_USED && mode == "ack-no-limits") continue;
+                        const uint32_t result = field | 0x00800000u;
+                        if (mode == "ack-duplicate") protocol.appendValue(&child, result, int8_t(-1));
+                        protocol.appendValue(&child, result, int8_t(mode == "ack-rejected" ? -1 : mode == "ack-clamped"));
+                        continue;
+                    }
                     if (mode == "empty-power") continue;
                     if (mode == "power-error")
                         protocol.appendErrorValue(&child, field, RSCP_ERR_NOT_AVAILABLE);

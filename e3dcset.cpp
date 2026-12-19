@@ -466,6 +466,9 @@ static bool validResponse(RscpProtocol& protocol, const SRscpValue& value, unsig
     return valid;
 }
 
+// Nur ein vollständiges GET mit noch abweichenden Werten darf wiederholt werden.
+static constexpr int PowerPending = 1;
+
 static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
     if (g_ctx.systemInfo && response->tag != TAG_RSCP_AUTHENTICATION) {
         const char* key;
@@ -695,6 +698,8 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
         if (g_ctx.entladeLeistungGesetzt) missing.insert(TAG_EMS_MAX_DISCHARGE_POWER);
         auto settings = protocol->getValueAsContainer(response);
         bool valid = true;
+        bool different = false;
+        std::string confirmed;
         for (const auto& setting : settings) {
             const uint32_t field = setting.tag & ~ResponseBit;
             if (field != TAG_EMS_POWER_LIMITS_USED &&
@@ -715,15 +720,21 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                 matches = code == 0 || (resultTag && code == 1);
                 if (!matches) fprintf(stderr, "Leistungseinstellung 0x%08X: Status %d.\n", setting.tag, code);
             } else if (field == TAG_EMS_POWER_LIMITS_USED) {
-                matches = setting.dataType == RSCP::eTypeBool &&
-                          (!readback || protocol->getValueAsBool(&setting) != g_ctx.automatischLeistungEinstellen);
-                if (readback && matches && !g_ctx.automatischLeistungEinstellen) printf("POWER_LIMITS_USED\n");
+                matches = setting.dataType == RSCP::eTypeBool;
+                if (readback && matches) {
+                    if (protocol->getValueAsBool(&setting) == g_ctx.automatischLeistungEinstellen)
+                        different = true;
+                    if (!g_ctx.automatischLeistungEinstellen) confirmed += "POWER_LIMITS_USED\n";
+                }
             } else {
-                const bool charge = field == TAG_EMS_MAX_CHARGE_POWER;
-                const uint32_t watts = charge ? g_ctx.ladeLeistung : g_ctx.entladeLeistung;
-                matches = (setting.dataType == RSCP::eTypeInt32 || setting.dataType == RSCP::eTypeUInt32) &&
-                          (!readback || protocol->getValueAsUInt32(&setting) == watts);
-                if (readback && matches) printf("MAX_%s_POWER %u W\n", charge ? "CHARGE" : "DISCHARGE", watts);
+                matches = setting.dataType == RSCP::eTypeInt32 || setting.dataType == RSCP::eTypeUInt32;
+                if (readback && matches) {
+                    const bool charge = field == TAG_EMS_MAX_CHARGE_POWER;
+                    const uint32_t watts = charge ? g_ctx.ladeLeistung : g_ctx.entladeLeistung;
+                    if (protocol->getValueAsUInt32(&setting) != watts) different = true;
+                    confirmed += charge ? "MAX_CHARGE_POWER " : "MAX_DISCHARGE_POWER ";
+                    confirmed += std::to_string(watts) + " W\n";
+                }
             }
             if (!missing.erase(field) || !matches) {
                 fprintf(stderr, "Abweichende oder doppelte Quittung 0x%08X (Typ %u).\n",
@@ -737,6 +748,8 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
             fprintf(stderr, "Leistungseinstellung nicht bestätigt.\n");
             return -1;
         }
+        if (different) return PowerPending;
+        if (readback) fputs(confirmed.c_str(), stdout);
         break;
     }
 
@@ -997,9 +1010,13 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                     if (!g_ctx.quietMode && value > 1577836800000LL && value < 2209075200000LL) {
                         time_t seconds = (time_t)(value / 1000);
                         int milliseconds = value % 1000;
-                        struct tm *timeinfo = localtime(&seconds);
+                        struct tm timeinfo = {};
                         char timeStr[80];
-                        strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", timeinfo);
+                        if (!localtime_r(&seconds, &timeinfo) ||
+                            !strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", &timeinfo)) {
+                            fprintf(stderr, "Lokale Zeit unbekannt.\n");
+                            return -1;
+                        }
                         printf("%s.%03d\n", timeStr, milliseconds);
                     } else {
                         printf("%lld\n", value);
@@ -1012,9 +1029,13 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                     if (!g_ctx.quietMode && value > 1577836800000ULL && value < 2209075200000ULL) {
                         time_t seconds = (time_t)(value / 1000);
                         int milliseconds = value % 1000;
-                        struct tm *timeinfo = localtime(&seconds);
+                        struct tm timeinfo = {};
                         char timeStr[80];
-                        strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", timeinfo);
+                        if (!localtime_r(&seconds, &timeinfo) ||
+                            !strftime(timeStr, sizeof(timeStr), "%Y-%m-%d %H:%M:%S", &timeinfo)) {
+                            fprintf(stderr, "Lokale Zeit unbekannt.\n");
+                            return -1;
+                        }
                         printf("%s.%03d\n", timeStr, milliseconds);
                     } else {
                         printf("%llu\n", value);
@@ -1106,7 +1127,7 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
 }
 
 // Register each acknowledgement, including combined -c/-d/-e requests.
-static int processReceiveBuffer(const uint8_t* bytes, int length, const Tags& expected, Tags& pending) {
+static int processReceiveBuffer(const uint8_t* bytes, int length, const Tags& expected, Tags& pending, bool& powerPending) {
     RscpProtocol protocol;
     SRscpFrame frame = {};
     int size = protocol.parseFrame(bytes, length, &frame);
@@ -1136,13 +1157,14 @@ static int processReceiveBuffer(const uint8_t* bytes, int length, const Tags& ex
             protocol.destroyFrameData(frame);
             return RSCP::ERR_INVALID_INPUT;
         }
+        if (result == PowerPending) powerPending = true;
         pending.erase(tag);
     }
     protocol.destroyFrameData(frame);
     return size;
 }
 
-static bool receiveLoop(const Tags& expected) {
+static bool receiveLoop(const Tags& expected, bool& powerPending) {
     Tags pending = expected;
     std::vector<uint8_t> buffer(ROUNDUP(RSCP_MAX_FRAME_LENGTH, AES_BLOCK_SIZE));
     size_t used = 0;
@@ -1166,7 +1188,7 @@ static bool receiveLoop(const Tags& expected) {
             std::vector<uint8_t> plain(length);
             aesDecrypter.SetIV(ucDecryptionIV, AES_BLOCK_SIZE);
             aesDecrypter.Decrypt(buffer.data(), plain.data(), length / AES_BLOCK_SIZE);
-            int size = processReceiveBuffer(plain.data(), length, expected, pending);
+            int size = processReceiveBuffer(plain.data(), length, expected, pending, powerPending);
             if (size < 0) {
                 fprintf(stderr, "RSCP-Antwort fehlgeschlagen (%d).\n", size);
                 return false;
@@ -1187,13 +1209,13 @@ static bool receiveLoop(const Tags& expected) {
 
 static bool mainLoop() {
     RscpProtocol protocol;
-    bool verifyPower = false;
+    unsigned powerReads = 0;
     for (;;) {
         const bool login = !iAuthenticated;
         const bool fetchingBlock = g_ctx.needMoreDCBRequests;
         Tags expected;
         SRscpFrameBuffer frame = {};
-        if (createRequest(&frame, expected, verifyPower) < 0 || !frame.dataLength || expected.empty()) {
+        if (createRequest(&frame, expected, powerReads != 0) < 0 || !frame.dataLength || expected.empty()) {
             protocol.destroyFrameData(frame);
             fprintf(stderr, "RSCP-Anfrage konnte nicht erstellt werden.\n");
             return false;
@@ -1208,7 +1230,8 @@ static bool mainLoop() {
             fprintf(stderr, "RSCP-Sendefehler.\n");
             return false;
         }
-        if (!receiveLoop(expected)) return false;
+        bool powerPending = false;
+        if (!receiveLoop(expected, powerPending)) return false;
         if (login) {
             if (!iAuthenticated) return false;
             continue;
@@ -1216,8 +1239,17 @@ static bool mainLoop() {
         if (expected.count(TAG_EMS_SET_POWER_SETTINGS)) {
             // Der SET-Container kann noch die alten Werte enthalten. Erst nach
             // der Übernahme lesen, ohne den kombinierten Auftrag zu wiederholen.
-            verifyPower = true;
+            powerReads = 1;
             sleep(2);
+            continue;
+        }
+        if (powerPending) {
+            if (!powerReads || powerReads >= 3) {
+                fprintf(stderr, "Leistungseinstellung nicht bestätigt. Abweichung beim Rücklesen.\n");
+                return false;
+            }
+            ++powerReads;
+            sleep(1);
             continue;
         }
         // Only a confirmed DCB advances the index. Never resend a control command.

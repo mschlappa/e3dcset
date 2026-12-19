@@ -56,7 +56,7 @@ async function check(dir) {
     return res;
   }
   // The executable linked to offline_socket.cpp runs in an isolated directory.
-  fs.copyFileSync(path.resolve(".build/offline"), path.join(dir, "offline"));
+  fs.copyFileSync(path.resolve(process.argv[3] || ".build/offline"), path.join(dir, "offline"));
   fs.chmodSync(path.join(dir, "offline"), 0o700);
   fs.copyFileSync(path.resolve("e3dcset.tags"), path.join(dir, "e3dcset.tags"));
   fs.copyFileSync(path.join(__dirname, "fixture.config"), path.join(dir, "e3dcset.config"));
@@ -93,6 +93,9 @@ async function check(dir) {
   await client.setMaxChargePower(2000);
   await client.setAutomaticMode();
   await client.enableNightCharging(false);
+  await client.enableNightCharging(true);
+  await client.disableNightCharging();
+  process.env.SCENARIO = "ack-late";
   await client.enableNightCharging(true);
   await client.disableNightCharging();
   process.env.SCENARIO = "no-reserve";

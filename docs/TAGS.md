@@ -43,7 +43,7 @@ Diese Befehle lesen nur die lokale Datei. Die zweite Zeile zeigt die Batteriewer
 | 9 | SYS | Systemzustand | `-r SYS_REQ_IS_SYSTEM_REBOOTING` |
 | 10 | EP | Notstrom und Inselbetrieb | `-r EP_REQ_IS_GRID_CONNECTED` |
 
-**Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle.** Nicht jede Zeile lässt sich einzeln abfragen. Sende die Liste niemals automatisch an das Gerät. Der Name allein sagt nichts Verlässliches über die Wirkung einer selbst eingetragenen Kennung aus.
+**Die Liste enthält auch Antworten, Parameter, Container und Steuerbefehle.** Nicht jede Zeile lässt sich einzeln abfragen. Sende die Liste niemals automatisch an das Gerät. Die CLI sperrt einige bekannte Stellbefehle. Bei eigenen Einträgen und direkt eingegebenen Zahlen musst du vor der ersten Nutzung selbst prüfen, ob die Kennung eine reine Leseanfrage ist. Auch ein selbst gewählter Name wie `LADESTAND` ändert die Bedeutung der Kennung nicht.
 
 ## Gerät und Kanal auswählen
 

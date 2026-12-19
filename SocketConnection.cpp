@@ -5,11 +5,14 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <poll.h>
+#include <chrono>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/tcp.h>
 #include "SocketConnection.h"
+
+static constexpr int receiveSeconds = 3;
 
 // POSIX IPv4 client. Bound connection establishment separately from send/receive.
 static bool connectWithTimeout(int fd, const sockaddr_in& address) {
@@ -45,7 +48,7 @@ int SocketConnect(const char* ip, int port) {
         perror("socket");
         return -1;
     }
-    timeval receive = {3, 0};
+    timeval receive = {receiveSeconds, 0};
     timeval sendTimeout = {5, 0};
     int enable = 1;
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, sizeof(receive)) < 0 ||
@@ -104,5 +107,22 @@ int SocketRecvData(int iSocket, unsigned char * ucBuffer, int iLength)
         return iSocket;
     }
 
-    return recv(iSocket, ucBuffer, iLength, 0);
+    using namespace std::chrono;
+    const auto deadline = steady_clock::now() + seconds(receiveSeconds);
+    int count = recv(iSocket, ucBuffer, iLength, 0);
+    // Bei einer Signalunterbrechung nur die verbleibende Zeit abwarten.
+    if (count >= 0 || errno != EINTR) return count;
+    for (;;) {
+        const auto left = duration_cast<milliseconds>(deadline - steady_clock::now()).count();
+        pollfd event = {iSocket, POLLIN, 0};
+        const int ready = left > 0 ? poll(&event, 1, int(left)) : 0;
+        if (!ready) { errno = EAGAIN; return -1; }
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        count = recv(iSocket, ucBuffer, iLength, MSG_DONTWAIT);
+        if (count >= 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
+            return count;
+    }
 }

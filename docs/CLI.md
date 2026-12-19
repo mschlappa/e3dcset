@@ -99,7 +99,7 @@ Die Spaltennamen stammen aus früheren Versionen. Fehlende Felder erscheinen als
 
 - `-c`, `-d` und `-e` akzeptieren ganze Zahlen innerhalb der konfigurierten Grenzen. Sie lassen sich kombinieren. Beispiel für zwei Obergrenzen ist `-c 2400 -d 500`.
 - `-a` schließt `-c` und `-d` auch bei 0 W aus.
-- `-E` akzeptiert nichtnegative Werte mit optionalem Dezimalpunkt. Die Grenzen für `-e` gelten nur für die manuelle Ladung. Die Reserve muss zur Anlage passen.
+- `-E` akzeptiert nichtnegative Werte mit optionalem Dezimalpunkt. Die Grenzen für `-e` gelten nur für die manuelle Ladung. Die Reserve muss zur Anlage passen. Mit [`MAX_RESERVE`](CONFIGURATION.md#tippfehler-bei-der-notstromreserve-abfangen) kannst du optional eine Obergrenze in Wh setzen.
 - `-E` ist einzeln oder zusammen mit `-d` oder `-a` zulässig. Bei kombinierten Befehlen prüft die CLI [beide Bestätigungen](SCRIPTS.md#stellbefehle-automatisieren).
 
 ## Rückgabe und Fehlersuche

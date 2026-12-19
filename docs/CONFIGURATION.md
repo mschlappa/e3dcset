@@ -40,5 +40,19 @@ Jedes Anmeldefeld fasst maximal 127 Bytes. Für die RSCP-Verschlüsselung zähle
 |---|---|---|
 | `MIN_LEISTUNG` und `MAX_LEISTUNG` | W | Für `-c` und `-d` |
 | `MIN_LADUNGSMENGE` und `MAX_LADUNGSMENGE` | Wh | Für `-e` |
+| `MAX_RESERVE` | Wh | Optional für `-E` |
 
 Ein eingetragenes Paar muss vollständig sein. Der Mindestwert darf dem Höchstwert entsprechen. Beide Werte sind ganze Zahlen ab 0. Für die Entladesperre mit `-d 0` muss `MIN_LEISTUNG = 0` gelten. Für den Stopp einer manuellen Ladung mit `-e 0` muss `MIN_LADUNGSMENGE = 0` gelten. Die Reserve `-E` ist eine separate Geräteeinstellung.
+
+### Tippfehler bei der Notstromreserve abfangen
+
+Mit `MAX_RESERVE` kannst du die Reserve auf eine zu deiner Anlage passende Obergrenze in ganzen Wh begrenzen. Wähle den Wert so, dass auch deine geplante Nachtladung und die Rückstellung möglich sind.
+
+```ini
+# Beispiel für eine zulässige Reserve bis einschließlich 11.000 Wh
+MAX_RESERVE = 11000
+```
+
+Damit bleibt `-E 10000` möglich. Bei `-d 0 -E 80000` bricht das Programm vor dem Verbindungsaufbau ab. Auch die Entladegrenze bleibt dann unverändert. `MAX_RESERVE = 0` lässt nur `-E 0` zu.
+
+Ohne diesen Eintrag verhält sich `-E` wie bisher. Die Prüfung erfolgt nur bei Aufrufen mit `-E`. Ein ungültiger Eintrag verhindert diese Aufrufe, während du weiterhin Messwerte abfragen kannst. Die Grenze gilt für e3dcset selbst und ändert keine Geräteeinstellung.

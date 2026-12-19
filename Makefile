@@ -38,8 +38,8 @@ test: $(BUILD)/offline $(BUILD)/check_protocol $(BUILD)/check_socket
 	python3 tests/check_cli.py $(BUILD)/offline
 
 ENERGYLINK_DIR ?= ../EnergyLink
-test-energylink: .build/offline
-	node tests/check_energylink.cjs "$(ENERGYLINK_DIR)"
+test-energylink: $(BUILD)/offline
+	node tests/check_energylink.cjs "$(ENERGYLINK_DIR)" "$<"
 
 sanitize:
 	$(MAKE) BUILD=.build/sanitize CXXFLAGS="$(CXXFLAGS) $(SANITIZE)" test

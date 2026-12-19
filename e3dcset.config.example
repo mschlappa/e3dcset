@@ -18,4 +18,6 @@ MAX_LEISTUNG = 3000
 # Manuelle Ladung in Wh
 MIN_LADUNGSMENGE = 0
 MAX_LADUNGSMENGE = 8000
+# Optionale Obergrenze für -E in Wh (nur bei passender Anlage aktivieren)
+# MAX_RESERVE = 11000
 debug = 0

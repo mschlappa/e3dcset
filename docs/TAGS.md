@@ -2,7 +2,23 @@
 
 [Start](../README.md) · [Befehle](CLI.md) · [Update](MIGRATION.md)
 
-Die Datei [`e3dcset.tags`](../e3dcset.tags) verbindet lesbare Namen mit RSCP-Kennungen. Für eine einfache Abfrage genügt der Name, etwa `EMS_BAT_SOC` für den Ladestand. Welche Werte tatsächlich verfügbar sind, hängt von der Anlage und ihrer Firmware ab.
+## Wer legt die Tags fest?
+
+E3/DC definiert im RSCP-Protokoll die numerischen Kennungen (Tags) und ihre Bedeutung. Die Datei [`e3dcset.tags`](../e3dcset.tags) ordnet diesen Kennungen Namen zu, die du auf der Kommandozeile verwendest. Manche Namen sind in e3dcset kürzer als in den [RSCP-Definitionen](../RscpTags.h).
+
+| Was möchtest du abfragen? | Name in e3dcset | RSCP-Name der Anfrage | Kennung der Anfrage |
+|---|---|---|---|
+| Ladestand in Prozent | `EMS_BAT_SOC` | `TAG_EMS_REQ_BAT_SOC` | `0x01000008` |
+| PV-Leistung in Watt | `EMS_POWER_PV` | `TAG_EMS_REQ_POWER_PV` | `0x01000001` |
+| Hausverbrauch in Watt | `EMS_POWER_HOME` | `TAG_EMS_REQ_POWER_HOME` | `0x01000003` |
+
+`REQ` steht für *Request* (Anfrage). Die Antwort hat eine eigene Kennung. Für den Ladestand fragt e3dcset mit `0x01000008` an und erhält den Wert unter `0x01800008` zurück. Wenn du einen [eigenen Namen](#eigene-namen-verwenden) für diese Abfrage vergibst, verwende die Kennung der **Anfrage**.
+
+Welche Werte tatsächlich verfügbar sind, hängt von der Anlage und ihrer Firmware ab.
+
+## Was bedeuten die Kürzel?
+
+In `EMS_BAT_SOC` steht `EMS` für das Energiemanagementsystem, `BAT` für die Batterie und `SOC` für den Ladestand (*State of Charge*). Das erste Kürzel hilft dir, in der Liste die passende Gruppe zu finden. Zum Beispiel steht `PVI` für den PV-Wechselrichter und `EP` für Notstrom.
 
 ## Die Liste durchsuchen
 
@@ -56,11 +72,11 @@ Die Phasennummer steckt bei Zählerwerten wie `PM_POWER_L1` bereits im Namen. Do
 
 ## Eigene Namen verwenden
 
-Ein zweiter Name für einen bekannten Messwert ist der einfachste Einstieg. Lege im privaten Installationsordner mit einem Texteditor die Datei `meine.tags` an. Dafür reichen zwei Zeilen.
+Du kannst den Ladestand auch mit `LADESTAND` abfragen. Dieser Name verweist auf dieselbe Anfrage wie `EMS_BAT_SOC` und gilt nur lokal in e3dcset. Lege im privaten Installationsordner mit einem Texteditor die Datei `meine.tags` an. Dafür reichen zwei Zeilen.
 
 ```ini
 [EMS]
-MEINE_PV_LEISTUNG = 0x01000001 # PV-Leistung in Watt
+LADESTAND = 0x01000008 # Ladestand in Prozent
 ```
 
 Prüfe die Datei und ihren Inhalt zuerst offline.
@@ -73,10 +89,12 @@ Prüfe die Datei und ihren Inhalt zuerst offline.
 Für die anschließende Abfrage am Gerät verwendest du denselben Dateipfad.
 
 ```sh
-./e3dcset -t meine.tags -r MEINE_PV_LEISTUNG -q
+./e3dcset -t meine.tags -r LADESTAND -q
 ```
 
-`-t` wählt genau eine Datei. Wenn du auch die anderen Namen brauchst, arbeite mit einer Kopie der mitgelieferten Liste und füge die Zeile in deren Abschnitt `[EMS]` ein. Die Änderung gilt beim nächsten Programmstart. Ein Neubau ist für einfache Anfragen ohne zusätzliche Parameter über die vorhandenen Abfragewege nicht nötig.
+`-t` wählt genau eine Datei. Wenn du beide Namen ohne `-t` verwenden möchtest, ergänze die Zeile `LADESTAND = 0x01000008` im vorhandenen Abschnitt `[EMS]` deiner privaten `e3dcset.tags`. Dann funktionieren sowohl `./e3dcset -r LADESTAND -q` als auch `./e3dcset -r EMS_BAT_SOC -q`.
+
+Die Änderung gilt beim nächsten Programmstart. Ein Neubau ist für einfache Anfragen ohne zusätzliche Parameter über die vorhandenen Abfragewege nicht nötig.
 
 ### Regeln für die Datei
 

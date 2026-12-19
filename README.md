@@ -12,9 +12,15 @@ Die Idee entstand im Winter. Wenn die PV-Anlage zu wenig Strom liefert, möchtes
 | „Ich möchte jetzt 1 kWh nachladen.“ | [Mit `-e` eine feste Energiemenge anfordern](#eine-feste-energiemenge-nachladen) |
 | „Das Auto soll beim Laden den Hausspeicher nicht leeren.“ | [Mit `-d` die Entladeleistung begrenzen](#leistungsgrenzen-einstellen) |
 
-Das Kommandozeilenprogramm läuft unter Linux und macOS und spricht über RSCP direkt mit dem S10 im lokalen Netzwerk. Für eigene Skripte gibt es Einzelwerte, JSON und CSV.
+Das Kommandozeilenprogramm läuft unter Linux und macOS und kommuniziert direkt mit dem S10 im lokalen Netzwerk. Für eigene Skripte gibt es Einzelwerte, JSON und CSV.
 
 **[Installieren und verbinden](#schnellstart) · [Speicher steuern](#speicher-steuern) · [Messwerte und Historie](#messwerte-und-historie) · [Aktualisieren](docs/MIGRATION.md)**
+
+## Was sind RSCP und Tags?
+
+**RSCP** ist das Protokoll, über das sich e3dcset und dein S10 im lokalen Netzwerk verständigen. E3/DC legt fest, welche numerische Kennung (ein **Tag**) für welche Abfrage, Antwort oder Gerätefunktion steht.
+
+Um den Ladestand abzufragen, gibst du in e3dcset einfach `EMS_BAT_SOC` an. Das Programm schlägt die passende Kennung in [`e3dcset.tags`](e3dcset.tags) nach und sendet sie an das S10. Du kannst auch [eigene Namen wie `LADESTAND` vergeben](docs/TAGS.md#eigene-namen-verwenden).
 
 ## Schnellstart
 
@@ -57,7 +63,7 @@ Beim ersten Test liest du nur den Ladestand aus. Die Einstellungen am S10 bleibe
 ./e3dcset -r EMS_BAT_SOC -q
 ```
 
-Ein **Tag** ist der Name eines Messwerts oder einer Funktion des S10. Mit `-r EMS_BAT_SOC` fragst du den Ladestand in Prozent ab. `-q` gibt nur den Wert aus. Erscheint eine Zahl zwischen 0 und 100, funktioniert die Verbindung.
+Mit `-r EMS_BAT_SOC` fragst du den Ladestand in Prozent ab. `-q` gibt nur den Wert aus. Erscheint eine Zahl zwischen 0 und 100, funktioniert die Verbindung.
 
 **Keine Zahl erhalten?** Prüfe zuerst mit `pwd`, ob du im Ordner `$HOME/.local/share/e3dcset` bist. Bei einem Verbindungsfehler prüfe Adresse und Port, bei einem Anmeldefehler beide Passwörter. [Weitere Fehler beheben](docs/CLI.md#rückgabe-und-fehlersuche)
 

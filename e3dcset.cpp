@@ -35,7 +35,6 @@ static uint8_t ucDecryptionIV[AES_BLOCK_SIZE];
 static Config e3dc_config;
 
 static bool debug = false;
-static bool powerReadbackNeeded = false;
 
 // Globale Command Context Instanz
 static CommandContext g_ctx;
@@ -44,7 +43,7 @@ static json::Output output;
 static TagFile tagFile;
 using Tags = std::set<uint32_t>;
 
-static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
+static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected, bool verifyPower) {
     int status = RSCP::OK;
     RscpProtocol protocol;
     SRscpValue rootValue = {};
@@ -67,9 +66,8 @@ static int createRequest(SRscpFrameBuffer* frameBuffer, Tags& expected) {
         // free memory of sub-container as it is now copied to rootValue
         protocol.destroyValueData(authenContainer);
 
-    } else if (powerReadbackNeeded) {
+    } else if (verifyPower) {
         // Nach einer Statusquittung nur lesen, auch bei kombinierten Befehlen.
-        powerReadbackNeeded = false;
         expected.insert(TAG_EMS_GET_POWER_SETTINGS);
         status = protocol.appendValue(&rootValue, TAG_EMS_REQ_GET_POWER_SETTINGS);
     }else{
@@ -699,8 +697,8 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
                 !(field == TAG_EMS_MAX_DISCHARGE_POWER && g_ctx.entladeLeistungGesetzt)) continue;
 
             // EMS_RES_* kann einen Status pro Feld enthalten.
-            // Bei Status 0 den wirksamen Wert separat prüfen. Auch alte Echos
-            // bleiben zulässig. validResponse hat die Feldlängen geprüft.
+            // Bei Wertfeldern prüft SET nur den Typ. Maßgeblich ist GET.
+            // validResponse hat die Feldlängen bereits geprüft.
             const bool resultTag = (setting.tag & ResponseBit) != 0;
             const bool byteStatus = setting.dataType == RSCP::eTypeChar8 ||
                                     setting.dataType == RSCP::eTypeUChar8;
@@ -708,18 +706,17 @@ static int handleResponseValue(RscpProtocol *protocol, SRscpValue *response) {
             if (!readback && (byteStatus || (resultTag && setting.dataType == RSCP::eTypeInt32))) {
                 int code = byteStatus ? protocol->getValueAsChar8(&setting) : protocol->getValueAsInt32(&setting);
                 matches = code == 0;
-                if (matches) powerReadbackNeeded = true;
-                else fprintf(stderr, "Leistungseinstellung 0x%08X: Status %d.\n", setting.tag, code);
+                if (!matches) fprintf(stderr, "Leistungseinstellung 0x%08X: Status %d.\n", setting.tag, code);
             } else if (field == TAG_EMS_POWER_LIMITS_USED) {
                 matches = setting.dataType == RSCP::eTypeBool &&
-                          protocol->getValueAsBool(&setting) != g_ctx.automatischLeistungEinstellen;
-                if (matches && !g_ctx.automatischLeistungEinstellen) printf("POWER_LIMITS_USED\n");
+                          (!readback || protocol->getValueAsBool(&setting) != g_ctx.automatischLeistungEinstellen);
+                if (readback && matches && !g_ctx.automatischLeistungEinstellen) printf("POWER_LIMITS_USED\n");
             } else {
                 const bool charge = field == TAG_EMS_MAX_CHARGE_POWER;
                 const uint32_t watts = charge ? g_ctx.ladeLeistung : g_ctx.entladeLeistung;
                 matches = (setting.dataType == RSCP::eTypeInt32 || setting.dataType == RSCP::eTypeUInt32) &&
-                          protocol->getValueAsUInt32(&setting) == watts;
-                if (matches) printf("MAX_%s_POWER %u W\n", charge ? "CHARGE" : "DISCHARGE", watts);
+                          (!readback || protocol->getValueAsUInt32(&setting) == watts);
+                if (readback && matches) printf("MAX_%s_POWER %u W\n", charge ? "CHARGE" : "DISCHARGE", watts);
             }
             if (!missing.erase(field) || !matches) {
                 fprintf(stderr, "Abweichende oder doppelte Quittung 0x%08X (Typ %u).\n",
@@ -1183,12 +1180,13 @@ static bool receiveLoop(const Tags& expected) {
 
 static bool mainLoop() {
     RscpProtocol protocol;
+    bool verifyPower = false;
     for (;;) {
         const bool login = !iAuthenticated;
         const bool fetchingBlock = g_ctx.needMoreDCBRequests;
         Tags expected;
         SRscpFrameBuffer frame = {};
-        if (createRequest(&frame, expected) < 0 || !frame.dataLength || expected.empty()) {
+        if (createRequest(&frame, expected, verifyPower) < 0 || !frame.dataLength || expected.empty()) {
             protocol.destroyFrameData(frame);
             fprintf(stderr, "RSCP-Anfrage konnte nicht erstellt werden.\n");
             return false;
@@ -1208,7 +1206,13 @@ static bool mainLoop() {
             if (!iAuthenticated) return false;
             continue;
         }
-        if (powerReadbackNeeded) continue;
+        if (expected.count(TAG_EMS_SET_POWER_SETTINGS)) {
+            // Der SET-Container kann noch die alten Werte enthalten. Erst nach
+            // der Übernahme lesen, ohne den kombinierten Auftrag zu wiederholen.
+            verifyPower = true;
+            sleep(2);
+            continue;
+        }
         // Only a confirmed DCB advances the index. Never resend a control command.
         if (fetchingBlock) ++g_ctx.currentDCBIndex;
         if (g_ctx.needMoreDCBRequests && g_ctx.currentDCBIndex < g_ctx.totalDCBs) continue;

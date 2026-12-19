@@ -299,17 +299,27 @@ class Offline(unittest.TestCase):
         for args, mode in [("-e 5","rejected"), ("-c 0","different"),
                            ("-c 0","power-error"), ("-c 0","timeout")]:
             with self.subTest(mode=mode):
-                self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "), 2)
+                self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "),
+                                 3 if mode == "different" and not args.startswith("-E") else 2)
 
     def test_acknowledgements(self):
         for args in ["-a", "-d 1", "-c 2400 -d 1 -e 5000", "-E 2600.5", "-E 0"]:
             with self.subTest(args=args):
-                self.assertEqual(self.cli(args).stderr.count("SEND "), 2)
+                self.assertEqual(self.cli(args).stderr.count("SEND "), 2 if args.startswith("-E") else 3)
         for args, mode in [("-c 2400 -d 1 -e 5000","partial"), ("-a","different"),
                            ("-d 0","different"), ("-E 2600","different"), ("-E 0","empty-ep"),
                            ("-e 1","timeout"), ("-c 1","wrong-tag"), ("-c 2","empty-power")]:
             with self.subTest(args=args, mode=mode):
-                self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "), 2)
+                self.assertEqual(self.cli(args, mode, 1).stderr.count("SEND "),
+                                 3 if mode == "different" and not args.startswith("-E") else 2)
+
+    def test_previous_values_in_set_response(self):
+        for args in ("-a -E 4000", "-d 0 -E 10000"):
+            with self.subTest(args=args):
+                log = self.cli(args, "old-values").stderr
+                self.assertEqual(log.count("SEND 0100008C"), 1)
+                self.assertEqual(log.count("RESERVE "), 1)
+                self.assertEqual(log.count("SEND 0100008B"), 1)
 
     def test_power_status_readback(self):
         for args in ("-a -E 4000", "-d 0 -E 10000", "-c 2400 -d 1300 -e 5000"):
@@ -367,7 +377,7 @@ class Offline(unittest.TestCase):
                 with self.subTest(args=args, mode=mode):
                     good = mode in ("normal", "split")
                     log = self.cli(args, mode, 0 if good else 1).stderr
-                    self.assertEqual(log.count("SEND "), 2)
+                    self.assertEqual(log.count("SEND "), 3 if good else 2)
                     if good:
                         self.assertIn(f"LIMITS {limits}\n", log)
                         self.assertIn(f"RESERVE {wh}.0\n", log)

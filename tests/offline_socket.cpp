@@ -291,7 +291,7 @@ int SocketSendData(int, const unsigned char *data, int length) {
         protocol.appendValue(&root, child);
     } else if (tag == TAG_EMS_REQ_BAT_SOC) {
         protocol.appendValue(&root, TAG_EMS_BAT_SOC, uint8_t(37));
-    } else if (tag == TAG_EMS_REQ_GET_POWER_SETTINGS && mode.find("ack-") == 0) {
+    } else if (tag == TAG_EMS_REQ_GET_POWER_SETTINGS && calls == 3) {
         assert(calls == 3 && request.data.size() == 1);
         assert(request.data[0].dataType == RSCP::eTypeNone);
         protocol.createContainerValue(&child, TAG_EMS_GET_POWER_SETTINGS);
@@ -347,11 +347,16 @@ int SocketSendData(int, const unsigned char *data, int length) {
                     else if (field == TAG_EMS_POWER_LIMITS_USED) {
                         bool limits = protocol.getValueAsBool(&item);
                         fprintf(stderr, "LIMITS %d\n", int(limits));
-                        protocol.appendValue(&child, field, mode == "different" || limits);
+                        limitsActive = mode == "different" || limits;
+                        protocol.appendValue(&child, field, mode == "old-values" ? !limits : limitsActive);
                     } else {
                         uint32_t watts = protocol.getValueAsUInt32(&item);
                         fprintf(stderr, "POWER %08X %u\n", field, watts);
-                        protocol.appendValue(&child, field, watts + uint32_t(mode == "different"));
+                        const int32_t effective = int32_t(watts) + (mode == "different");
+                        if (field == TAG_EMS_MAX_CHARGE_POWER) chargeWatts = effective;
+                        if (field == TAG_EMS_MAX_DISCHARGE_POWER) dischargeWatts = effective;
+                        if (mode == "old-values") protocol.appendValue(&child, field, int32_t(3000));
+                        else protocol.appendValue(&child, field, uint32_t(effective));
                     }
                 }
                 protocol.destroyValueData(settings);

@@ -69,16 +69,25 @@ Ein **Tag** ist der Name eines Messwerts oder einer Funktion des S10. Mit `-r EM
 
 Bei einem Speicher mit 10 kWh fehlen von 30 auf 80 % rechnerisch 5 kWh, von 60 auf 80 % nur 2 kWh. Mit **`-E` (großes E)** gibst du in beiden Fällen dieselbe Notstromreserve vor. Liegt der Ladestand darunter, kann das S10 aus dem Netz nachladen. So musst du die fehlende Energiemenge abends nicht neu ausrechnen.
 
-**Beispiel für 10.000 Wh nutzbare Kapazität** und eine bisherige Reserve von 4.000 Wh. Für 80 % Ladestand (SOC) ergeben sich rechnerisch 8.000 Wh. Passe beide Werte an deine Anlage an.
+> [!IMPORTANT]
+> **Setze die Notstromreserve nach dem Laden mit `-E` wieder auf deinen regulären Wert zurück.**
+>
+> Sobald der gewünschte Ladestand erreicht ist oder das Ladezeitfenster endet, führst du den zweiten `-E`-Befehl selbst oder per Zeitsteuerung aus. Sonst bleibt die erhöhte Reserve aktiv und du kannst weniger Speicherenergie für den Hausverbrauch nutzen. `-a` allein setzt die Reserve nicht zurück.
+
+#### Beispiel für eine Nachtladung von 00:00 bis 05:00 Uhr
+
+Bei 10.000 Wh nutzbarer Kapazität entsprechen 80 % Ladestand rechnerisch 8.000 Wh. Die reguläre Notstromreserve beträgt in diesem Beispiel 4.000 Wh. Passe beide Werte an deine Anlage an.
 
 | Zeitpunkt | Aktion | Befehl |
 |---|---|---|
-| Vorher | Aktuelle Reserve abfragen und notieren | `./e3dcset -r EP_REQ_EP_RESERVE -j` |
-| Zu Beginn der günstigen Stunden | Reserve auf 8.000 Wh anheben | `./e3dcset -E 8000` |
-| Währenddessen | Ladestand in Prozent prüfen | `./e3dcset -r EMS_BAT_SOC -q` |
-| Am Ende | Die zuvor notierte Reserve wiederherstellen, hier 4.000 Wh | `./e3dcset -E 4000` |
+| Vorher | Reguläre Notstromreserve abfragen und notieren | `./e3dcset -r EP_REQ_EP_RESERVE -j` |
+| 00:00 Uhr | Reserve vorübergehend auf 8.000 Wh anheben | `./e3dcset -E 8000` |
+| Während der Ladung | Ladestand in Prozent prüfen | `./e3dcset -r EMS_BAT_SOC -q` |
+| Bei 80 % oder spätestens um 05:00 Uhr | **Notierte Reserve wiederherstellen**, hier 4.000 Wh | `./e3dcset -E 4000` |
 
-`-E` setzt eine Reserve in **Wh**. Sie ist keine Ladeobergrenze und garantiert weder einen sofortigen Ladestart noch exakt 80 %. Das S10 entscheidet, wann es nachlädt. Die Rückstellung musst du selbst oder über eine Zeitsteuerung auslösen. `-a` allein setzt die Reserve nicht zurück.
+Nach der Rückstellung kann das S10 die Energie oberhalb der regulären Reserve wieder für den Hausverbrauch nutzen. Die Rückstellung selbst erzwingt keine Entladung.
+
+`-E` setzt eine Reserve in **Wh**. Sie ist keine Ladeobergrenze und garantiert weder einen sofortigen Ladestart noch exakt 80 %. Das S10 entscheidet, wann es nachlädt.
 
 ### Eine feste Energiemenge nachladen
 
